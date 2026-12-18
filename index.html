@@ -1,0 +1,1249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMA prospect globe</title>
+<meta name="claude:search" content="An interactive 3D globe of 135 MMA prospects from all six editions of the On the Map series at MMA Prospect Vault. Spin and zoom an Earth with faint atlas-style country names lettered across the land and each prospect country shaded amber by how many prospects it has, with a legend; tap a country or group the list by country to see its prospects; filter by weight class, edition, pro or amateur, unbeaten record, age band and promotion; compare two prospects side by side with an arc joining them on the globe; tap a pin or search to fly to a prospect and open a profile with age, pro and amateur records, win streak, promotion, where they are from and how that was found, short scouting notes, and a link to the full write-up; a Stats view counts the listed prospects by weight class, country, promotion, edition and age, and tapping a row filters to them. A dark space backdrop with glassy floating panels, in the style of a maps app globe view. Also called a prospect map, fighter globe or scouting atlas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Oswald:wght@500;600&display=swap" rel="stylesheet">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/datamaps@0.5.9/dist/datamaps.world.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/globe.gl@2.45.3/dist/globe.gl.min.js"></script>
+<style>
+/* VOICE everyday: a hobby atlas, quietly premium
+   IDEA a maps app's globe view, with fighters as the points of interest
+   PICTURE the live 3D Earth, full-bleed, a pin where each prospect is from
+   COLOUR space-black ground, glass panels; one colour per weight class, warm for heavy through cool for light;
+          countries shaded in one amber hue, brighter for more prospects (1, 2-4, 5-9, 10+)
+   TYPE Oswald for names and records (fight-poster lettering) + Inter for the interface
+   LAYOUT laptop: globe full-bleed, floating card left, map buttons bottom-right; phone: globe on top, sheet below */
+:root{--gold:#ffc83d;color-scheme:dark;--bg:#04060b;--ink:#f3f5f9;--mute:#a0a9b8;--glass:rgba(24,27,34,.76);--soft:rgba(255,255,255,.07);--line:rgba(255,255,255,.1);--hi:#3d9bff}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+button:focus-visible,input:focus-visible{outline:2px solid var(--hi);outline-offset:2px}
+#sky,#globe{position:fixed;inset:0}
+#sky{width:100%;height:100%}
+#globe canvas{display:block;outline:none}
+#load{position:fixed;top:0;right:0;bottom:0;left:calc(var(--cw) + 32px);display:grid;place-items:center;color:var(--mute);font-size:15px;pointer-events:none;text-align:center;padding:24px}
+.grab{display:none}
+.card{position:fixed;top:16px;left:16px;bottom:16px;width:var(--cw);z-index:5;display:flex;flex-direction:column;background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(1.5);backdrop-filter:blur(22px) saturate(1.5);border:1px solid var(--line);border-radius:20px;box-shadow:0 12px 40px rgba(0,0,0,.45);overflow:hidden}
+.head{padding:20px 18px 4px;border-bottom:1px solid var(--line)}
+h1{font:600 34px/1.05 Oswald,"Arial Narrow",sans-serif;letter-spacing:-.01em;margin:0 0 4px;text-wrap:balance}
+.sub{margin:0 0 14px;color:var(--mute);font-size:14px}
+.search{position:relative}
+.search>svg{position:absolute;left:12px;top:50%;width:18px;height:18px;margin-top:-9px;fill:none;stroke:var(--mute);stroke-width:2;stroke-linecap:round;pointer-events:none}
+#q{width:100%;height:44px;border-radius:12px;border:1px solid var(--line);background:rgba(118,118,128,.24);color:var(--ink);font:16px Inter,system-ui,sans-serif;padding:0 44px 0 38px;outline:none}
+#q::placeholder{color:#8c94a3}
+#q:focus{border-color:var(--hi);box-shadow:0 0 0 3px rgba(61,155,255,.28)}
+#clr{position:absolute;right:2px;top:2px;width:40px;height:40px;border:0;border-radius:10px;background:none;color:var(--mute);font-size:22px;line-height:1;cursor:pointer}
+/* the button row scrolls sideways; its scroll bar is left as the browser draws it, like the list's own */
+.chips{display:flex;gap:4px;margin:12px -18px 0;padding:0 14px 15px;overflow-x:auto}
+.chip{flex:none;display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:0 9px;border-radius:16px;border:1px solid var(--line);background:var(--soft);font-size:13px;font-weight:500;cursor:pointer}
+.chip i{width:9px;height:9px;border-radius:50%;background:var(--c)}
+.chip:hover{background:rgba(255,255,255,.12)}
+.chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#0b0d12}
+.body{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:4px 8px 12px}
+.grp{display:flex;justify-content:space-between;padding:14px 10px 6px;color:var(--mute);font-size:13px;font-weight:600}
+.row{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 10px;border:0;border-radius:12px;background:none;text-align:left;cursor:pointer}
+.row:hover,.row:focus-visible{background:rgba(255,255,255,.08)}
+.row b{display:block;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row small{display:block;color:var(--mute);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.av{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--c);color:#0b0d12;font:600 14px/1 Oswald,sans-serif;box-shadow:inset 0 -3px 0 rgba(0,0,0,.16)}
+.note{margin:0;padding:16px 10px 4px;color:var(--mute);font-size:13px}
+.note a,.loc a{color:var(--hi)}
+.chips select{flex:none;appearance:none;-webkit-appearance:none;min-height:32px;padding:0 26px 0 10px;border-radius:16px;border:1px solid var(--line);background:var(--soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a0a9b8' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 10px center;color:var(--ink);font:500 13px Inter,system-ui,sans-serif;cursor:pointer}
+.chips select:hover{background-color:rgba(255,255,255,.12)}
+.chips select option{background:#1a1d24;color:var(--ink)}
+.grp i{display:inline-block;width:9px;height:9px;margin-right:8px;border-radius:50%;background:var(--c)}
+.loc small,.stats small{display:block;margin-top:4px;color:var(--mute);font-size:13px}
+.chk{margin:-8px 0 18px;color:var(--mute);font-size:13px;line-height:1.45}
+.chk a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.read{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;margin:0 0 10px;padding:6px 14px;border-radius:12px;background:color-mix(in srgb,var(--c) 18%,transparent);color:color-mix(in srgb,var(--c) 55%,#fff);font-weight:600;font-size:15px;line-height:1.3;text-decoration:none;text-align:center}
+.read:hover{background:color-mix(in srgb,var(--c) 28%,transparent)}
+.pf blockquote{margin:0 0 18px;padding:10px 14px;border-left:3px solid var(--c);border-radius:0 10px 10px 0;background:var(--soft);white-space:pre-line}
+.empty{padding:32px 10px;text-align:center;color:var(--mute)}
+.btn{min-height:40px;padding:0 14px;border:0;border-radius:12px;background:var(--soft);font-size:15px;font-weight:500;cursor:pointer}
+.btn:hover{background:rgba(255,255,255,.13)}
+.btn.link{background:none;color:var(--hi);padding:0 6px}
+.pf{padding:8px 10px}
+.pf-top{display:flex;justify-content:space-between;align-items:center;margin:0 -2px 12px;color:var(--mute);font-size:13px}
+.pf-head{display:flex;align-items:center;gap:14px}
+.av.big{width:68px;height:68px;font-size:24px}
+.pf h2{margin:0;font:600 34px/1.02 Oswald,sans-serif;letter-spacing:-.01em;text-wrap:balance}
+.nick{margin:4px 0 0;color:var(--mute)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0 14px}
+.tag{padding:5px 10px;border-radius:8px;font-size:13px;font-weight:600;background:var(--soft)}
+.tag.d{background:color-mix(in srgb,var(--c) 22%,transparent);color:color-mix(in srgb,var(--c) 70%,#fff)}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:0 0 18px;border-radius:14px;overflow:hidden;background:var(--line)}
+.stats div{padding:10px 12px;background:rgba(18,20,26,.92)}
+.stats .span{grid-column:1/-1}
+.stats dt{color:var(--mute);font-size:13px}
+.stats dd{margin:2px 0 0;font:600 26px/1.1 Oswald,sans-serif;white-space:nowrap}
+.stats dd.txt{font:500 16px/1.35 Inter,sans-serif;white-space:normal}
+.pf h3{margin:0 0 4px;color:var(--mute);font-size:13px;font-weight:600}
+.pf ul{margin:0 0 18px;padding:0;list-style:none}
+.pf li{position:relative;padding:9px 0 9px 18px;border-top:1px solid var(--line)}
+.pf li::before{content:"";position:absolute;left:2px;top:17px;width:7px;height:7px;border-radius:50%;background:var(--c)}
+/* scouting notes: green for style and other positives, grey for neutral, red for negatives (NOTE_KINDS in fighters.js) */
+.pf li.k-s::before,.pf li.k-p::before{background:#4fc97a}
+.pf li.k-n::before{background:#8e97a6}
+.pf li.k-x::before{background:#ff5a4a}
+.pnav{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.ctl{position:fixed;right:16px;bottom:16px;z-index:4;display:flex;flex-direction:column;gap:10px}
+.bg{display:flex;flex-direction:column;background:var(--glass);-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.bg button{display:grid;place-items:center;width:44px;height:44px;border:0;background:none;cursor:pointer}
+.bg button:hover{background:rgba(255,255,255,.1)}
+.bg button+button{border-top:1px solid var(--line)}
+.bg svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#tour[aria-pressed=true]{color:var(--hi)}
+#tour .pa,#tour[aria-pressed=true] .pl{display:none}
+#tour[aria-pressed=true] .pa{display:block}
+.pin{position:relative;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;background:none;cursor:pointer;pointer-events:none;transition:opacity .35s}
+.hit{position:absolute;left:50%;top:50%;width:24px;height:24px;margin:-12px 0 0 -12px;border-radius:50%;pointer-events:auto}
+.near .hit{width:36px;height:36px;margin:-18px 0 0 -18px}
+.pin.sel .hit{width:44px;height:44px;margin:-22px 0 0 -22px}
+.dot{display:grid;place-items:center;width:14px;height:14px;border-radius:50%;background:var(--c);border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.55);overflow:hidden;color:#0b0d12;font:600 0/1 Oswald,sans-serif;transition:width .3s,height .3s,font-size .3s,box-shadow .3s}
+.near .dot{width:28px;height:28px;font-size:11px}
+.pin.sel .dot{width:40px;height:40px;font-size:14px;box-shadow:0 0 0 6px color-mix(in srgb,var(--c) 40%,transparent),0 2px 10px rgba(0,0,0,.6)}
+.lab{position:absolute;top:calc(50% + 12px);left:50%;transform:translateX(-50%);padding:4px 7px;border-radius:7px;background:rgba(10,12,16,.78);color:#fff;font:600 13px/1 Inter,sans-serif;white-space:nowrap;opacity:0;transition:opacity .2s;pointer-events:none}
+.near .lab{top:calc(50% + 18px)}
+.pin.sel .lab{top:calc(50% + 26px)}
+.close .lab,.pin:hover .lab,.pin.sel .lab{opacity:1;pointer-events:auto;cursor:pointer}
+.pin.dim{opacity:.22}
+/* Name plates are placed in screen space each frame (layoutLabels) so none covers another plate or another dot;
+   a thin black leader line joins each plate to its dot. A plate that finds no free spot is hidden. */
+.pin .ln{position:absolute;left:20px;top:20px;width:0;height:1.5px;background:rgba(0,0,0,.62);box-shadow:0 0 0 .5px rgba(255,255,255,.22);transform-origin:0 50%;pointer-events:none;opacity:0;transition:opacity .2s}
+.pin.lbl .ln{opacity:1}
+.pin.nolab .lab{opacity:0!important;pointer-events:none!important}
+.pin:hover,.pin:focus-visible{z-index:999999!important}
+.pin.sel{z-index:999998!important}
+.dot.fl{background:#2a2e36;border-color:var(--c);border-width:2.5px}
+.dot.fl svg{display:block;width:100%;height:100%}
+.pin.top .dot{border-color:var(--gold)}
+.pin .st{position:absolute;top:calc(50% - 16px);left:calc(50% + 2px);color:var(--gold);font-size:12px;line-height:1;text-shadow:0 1px 3px rgba(0,0,0,.9);pointer-events:none;transition:top .3s,left .3s,font-size .3s}
+.near .st{top:calc(50% - 23px);left:calc(50% + 7px)}
+.pin.sel .st{top:calc(50% - 30px);left:calc(50% + 11px);font-size:15px}
+.chip .s,.row .s,.grp .s{color:var(--gold)}
+.chip[aria-pressed=true] .s{color:#9a6b00}
+.pin.gone{display:none}
+.exbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:10px 12px;border-radius:12px;background:rgba(118,118,128,.2)}
+.exbar b{display:block;font-size:15px}
+.exbar small{color:var(--mute);font-size:13px}
+.row b .s{margin-left:6px;font-size:13px}
+.tag.top{background:rgba(255,200,61,.16);color:#ffd877}
+.tag.stt{background:rgba(61,155,255,.16);color:#a9d2ff}
+.pin.away,.pin.away *{opacity:0!important;pointer-events:none!important}
+.seg{display:flex;gap:2px;margin:8px 2px 0;padding:2px;border-radius:10px;background:var(--soft)}
+.seg button{flex:1;min-height:32px;border:0;border-radius:8px;background:none;color:var(--mute);font-size:13px;font-weight:600;cursor:pointer}
+.seg button[aria-pressed=true]{background:rgba(255,255,255,.14);color:var(--ink)}
+.cbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 2px 0;padding:10px 12px;border-radius:12px;background:rgba(245,186,86,.1);border:1px solid rgba(245,186,86,.28)}
+.cbar b{display:block;font:600 24px/1.1 Oswald,sans-serif}
+.cbar small{color:var(--mute);font-size:13px}
+button.grp{width:100%;border:0;border-radius:8px;background:none;text-align:left;cursor:pointer}
+button.grp:hover{background:rgba(255,255,255,.06);color:var(--ink)}
+.grp i.sw,.lg i{border-radius:3px;background:linear-gradient(var(--s),var(--s)),#6f8a52;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+.legend{position:fixed;left:calc(var(--cw) + 32px);bottom:16px;z-index:4;padding:9px 12px 10px;background:var(--glass);-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px);border:1px solid var(--line);border-radius:14px;box-shadow:0 6px 20px rgba(0,0,0,.35);font-size:12px}
+.legend b{display:block;margin:0 0 6px;font-weight:600}
+.lg{display:flex;gap:11px}
+.lg span{display:flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums}
+.lg i{width:14px;height:14px}
+.float-tooltip-kap{padding:7px 10px!important;border-radius:10px!important;background:rgba(14,16,22,.92)!important;border:1px solid var(--line);color:var(--ink)!important;font:13px/1.35 Inter,system-ui,sans-serif!important}
+.float-tooltip-kap b{font-weight:600}
+body.onpin .float-tooltip-kap{visibility:hidden!important}
+.chip.mf svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.chip[aria-expanded=true]{background:rgba(255,255,255,.16)}
+.chip .n{display:grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--hi);color:#fff;font-size:12px;font-weight:600}
+.more{display:grid;gap:10px;margin:0 0 10px;padding:12px;border-radius:14px;background:var(--soft);border:1px solid var(--line)}
+.fhint{margin:-2px 0 2px 78px;color:var(--mute);font-size:12px;line-height:1.35}
+.frow{display:grid;grid-template-columns:70px minmax(0,1fr);align-items:center;gap:8px}
+.frow>span{color:var(--mute);font-size:13px;font-weight:600}
+.more .seg{margin:0}
+.more .seg button{font-size:13px;padding:0 4px}
+.more select{width:100%;appearance:none;-webkit-appearance:none;min-height:36px;padding:0 30px 0 10px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a0a9b8' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 12px center;color:var(--ink);font:500 14px Inter,system-ui,sans-serif;cursor:pointer}
+.more select option{background:#1a1d24;color:var(--ink)}
+.fend{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tog{display:flex;align-items:center;gap:8px;min-height:36px;font-size:14px;font-weight:500;cursor:pointer}
+.tog input{width:18px;height:18px;margin:0;accent-color:var(--hi)}
+.pick{display:flex;align-items:center;gap:10px;margin:8px 2px 0;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--c) 14%,transparent);border:1px solid color-mix(in srgb,var(--c) 45%,transparent)}
+.pick>div{flex:1}
+.pick b{display:block;font-size:15px;font-weight:600}
+.pick small{display:block;color:var(--mute);font-size:13px}
+.cmpb{width:100%;margin:0 0 10px}
+.vs{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:4px;margin:2px 0 14px}
+.who{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 4px;border:0;border-radius:12px;background:none;text-align:center;cursor:pointer}
+.who:hover{background:rgba(255,255,255,.06)}
+.who b{font:600 21px/1.05 Oswald,sans-serif;text-wrap:balance}
+.who small{color:var(--mute);font-size:13px}
+.vsx{align-self:center;margin-top:-28px;color:var(--mute);font:600 14px/1 Oswald,sans-serif;letter-spacing:.08em;text-transform:uppercase}
+.ct{width:100%;margin:0 0 18px;border-collapse:collapse;table-layout:fixed;border-radius:14px;overflow:hidden;background:rgba(18,20,26,.92);font-size:14px}
+.ct th{width:31%;padding:9px 10px;color:var(--mute);font-size:13px;font-weight:500;text-align:left;vertical-align:top}
+.ct td{padding:9px 8px;vertical-align:top;overflow-wrap:anywhere}
+.ct tr+tr>*{border-top:1px solid var(--line)}
+.ct td.n{font:600 21px/1.1 Oswald,sans-serif}
+.ct td.na{color:var(--mute)}
+.cn{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin:0 0 16px}
+.cn b{display:block;margin:0 0 2px;color:var(--mute);font-size:13px;font-weight:600}
+.cn ul{margin:0}
+.cn li{font-size:14px}
+.pin.sel.dim{opacity:1}
+/* Stats view: the list as counts. Horizontal bars, one per row, grow from a shared baseline; the count sits at the
+   bar's tip in the text colour; each row is a button that shows those prospects in the list. */
+.sv{padding:6px 2px 4px}
+.sv .stats{margin:10px 8px 4px}
+.sv .stats dd{font-size:24px}
+.sh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:20px 10px 4px;color:var(--mute);font-size:13px;font-weight:600}
+.sh small{font-weight:500;font-size:12px}
+.sb{display:grid;grid-template-columns:minmax(0,42%) minmax(0,1fr);align-items:center;gap:10px;width:100%;min-height:34px;padding:3px 10px;border:0;border-radius:8px;background:none;color:var(--ink);text-align:left;font-size:14px}
+button.sb{cursor:pointer}
+button.sb:hover,button.sb:focus-visible{background:rgba(255,255,255,.08)}
+.sl{display:flex;align-items:center;gap:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sl>span{overflow:hidden;text-overflow:ellipsis}
+.sl i{flex:none;width:9px;height:9px;border-radius:50%;background:var(--c)}
+.sbar{display:flex;align-items:center;gap:7px}
+.sbar i{flex:none;height:14px;min-width:3px;width:calc((100% - 34px) * var(--p));border-radius:0 4px 4px 0;background:var(--b)}
+.sbar b{font-weight:600;font-size:13px;font-variant-numeric:tabular-nums}
+.sv .more2{display:block;margin:2px 0 0 10px}
+.sv .note{padding-top:18px}
+/* Edit mode: a form in the panel for the owner and Contributors */
+.ed h2{margin:4px 0 8px}
+.ed h3{margin:16px 0 6px}
+.eg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
+.ef{display:grid;align-content:start;gap:4px;margin:0 0 10px;color:var(--mute);font-size:13px;font-weight:600}
+.ef input,.ef select,.ef textarea{width:100%;min-height:40px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:rgba(118,118,128,.24);color:var(--ink);font:400 15px/1.4 Inter,system-ui,sans-serif;outline:none}
+.ef textarea{resize:vertical}
+.ef input:focus,.ef select:focus,.ef textarea:focus{border-color:var(--hi);box-shadow:0 0 0 3px rgba(61,155,255,.28)}
+.ef select option{background:#1a1d24;color:var(--ink)}
+.ef small{font-size:12px;font-weight:400;line-height:1.35}
+.btn.pri{background:var(--hi);color:#fff}
+.btn.pri:hover{background:#5aabff}
+.btn:disabled{opacity:.6;cursor:default}
+.eerr{margin:6px 0 10px;padding:8px 10px;border-radius:10px;background:rgba(255,90,74,.14);color:#ffb4ab;font-size:14px}
+#e_tap{width:100%;margin:0 0 6px}
+#e_tap[aria-pressed=true]{background:var(--hi);color:#fff}
+.ed .pnav{margin-top:14px}
+/* one-time "What's changed" pop-up for editors */
+.news{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:20px;background:rgba(0,0,0,.45)}
+.newsc{width:min(460px,100%);max-height:82vh;overflow:auto;padding:20px 20px 16px;background:rgba(24,27,34,.97);border:1px solid var(--line);border-radius:18px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+.newsc h2{margin:0 0 4px;font:600 26px/1.1 Oswald,sans-serif}
+.newsby{margin:14px 0 4px;color:var(--mute);font-size:13px;font-weight:600}
+.newsc ul{margin:0;padding-left:18px}
+.newsc li{margin:5px 0;font-size:14px;line-height:1.4}
+.newsc .btn{width:100%;margin-top:16px}
+#e_undo{display:block;margin:10px auto 0}
+/* left panel width: wider on big screens so more of the list and profile shows */
+:root{--cw:360px}
+@media(min-width:1100px){:root{--cw:clamp(420px,33vw,560px)}}
+@media(min-width:601px) and (max-width:900px){:root{--cw:330px}}
+@media(max-width:600px){
+.card{top:auto;left:0;right:0;bottom:0;width:auto;height:var(--sh,52%);border-radius:20px 20px 0 0;border-width:1px 0 0;transition:height .32s cubic-bezier(.2,.8,.2,1)}
+.card.drag{transition:none}
+.grab{display:flex;justify-content:center;align-items:center;flex:none;width:100%;height:28px;padding:0;border:0;background:none;color:inherit;cursor:grab;touch-action:none}
+.grab span{width:40px;height:5px;border-radius:3px;background:rgba(255,255,255,.35)}
+.head{padding:0 14px 4px}
+.head h1,.head .sub{touch-action:none}
+.full .ctl,.full .legend{opacity:0;pointer-events:none}
+.ctl,.legend{transition:opacity .2s}
+h1{font-size:30px}
+.sub{margin-bottom:10px}
+.chips{margin:10px -14px 0;padding:0 14px 15px}
+.card.open .head{display:none}
+.pf h2{font-size:30px}
+.ctl{right:12px;bottom:calc(var(--sh,52%) + 12px)}
+.legend{left:12px;bottom:calc(var(--sh,52%) + 12px);padding:7px 10px 8px}
+#load{left:0;bottom:var(--sh,52%)}
+}
+@media(pointer:coarse){.chip{min-height:40px}.seg button{min-height:40px}.more select{min-height:42px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<div id="globe" role="img" aria-label="3D globe with a pin where each prospect is from"></div>
+<div id="load">Loading the globe…</div>
+<aside class="card" id="card" aria-label="Prospects">
+  <button class="grab" id="grab" type="button" aria-label="Show more of the list" aria-expanded="false"><span></span></button>
+  <div class="head">
+    <h1>Prospect globe</h1>
+    <p class="sub" id="sub">Spin the globe, tap a pin or search the list.</p>
+    <div class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="text" placeholder="Search name, country, promotion" autocomplete="off" spellcheck="false" aria-label="Search prospects">
+      <button id="clr" aria-label="Clear search" hidden>×</button>
+    </div>
+    <div class="chips"><button class="chip" id="wlc" aria-pressed="false" title="The ranked prospects at the top of each edition"><span class="s" aria-hidden="true">★</span>Top potential</button><button class="chip mf" id="mf" aria-expanded="false" aria-controls="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h3M13 17h7"/><circle cx="16" cy="7" r="2.5"/><circle cx="10" cy="17" r="2.5"/></svg>Filters<span class="n" id="mfn" hidden></span></button><button class="chip" id="exc" aria-pressed="false" title="Prospects taken off the main globe" hidden>Ex-prospects</button><select id="ed" aria-label="Filter by edition"></select><div id="chips" role="group" aria-label="Filter by weight class" style="display:contents"></div></div>
+    <div class="more" id="more" hidden>
+      <div class="frow"><span>Record</span><div class="seg" role="group" aria-label="Record" data-f="rec"></div></div>
+      <div class="frow"><span>Age</span><div class="seg" role="group" aria-label="Age" data-f="age"></div></div>
+      <div class="frow"><span>Promotion</span><select id="prm" aria-label="Promotion" aria-describedby="prmh"></select></div>
+      <p class="fhint" id="prmh">Promotions with one prospect are under Other promotions, or type the name in the search box.</p>
+      <div class="frow" id="stsr"><span>Status</span><select id="sts" aria-label="Status"></select></div>
+      <div class="fend"><label class="tog"><input type="checkbox" id="unb">Unbeaten only</label><button class="btn link" id="fclr">Clear filters</button></div>
+    </div>
+  </div>
+  <div class="body" id="body"></div>
+</aside>
+<div class="legend" id="legend" hidden><b id="lgT">Prospects per country</b><div class="lg" id="lg"></div></div>
+<div class="ctl">
+  <div class="bg">
+    <button id="zin" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button id="zout" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+  </div>
+  <div class="bg">
+    <button id="home" aria-label="Reset view and spin" title="Reset view"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.6 2.6 14.4 0 17M12 3.5c-2.6 2.6-2.6 14.4 0 17"/></svg></button>
+    <button id="tour" aria-label="Tour the prospects" title="Tour the prospects" aria-pressed="false"><svg class="pl" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/></svg><svg class="pa" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg></button>
+  </div>
+</div>
+<script src="fighters.js"></script>
+<script src="flags.js"></script>
+<script>
+{
+// Prospect profiles live in fighters.js (one line per fighter). This script draws the list, the profiles and the pins.
+const F=(window.FIGHTERS||[]).map(f=>({...f}));
+const ED=window.EDITIONS||{};
+const SERIES='https://mmaprospectvault.com/on-the-map';
+// date of the last records check (set by the weekly refresh), and the editions covered
+const CHECKED=window.CHECKED||'11 December 2026';
+const EDK=Object.keys(ED).map(Number).sort((a,b)=>a-b);
+const NUMW=['no','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve'];
+const MONL={Jan:'January',Feb:'February',Mar:'March',Apr:'April',May:'May',Jun:'June',Jul:'July',Aug:'August',Sep:'September',Oct:'October',Nov:'November',Dec:'December'};
+const longWhen=w=>{const m=/^(\w{3}) (\d{4})$/.exec(w||'');return m?[MONL[m[1]]||m[1],m[2]]:[w||'',''];};
+const edAll=`all ${NUMW[EDK.length]||EDK.length} editions`;
+const edSpan=(()=>{if(!EDK.length)return'';const[a,ay]=longWhen(ED[EDK[0]].when),[b,by]=longWhen(ED[EDK[EDK.length-1]].when);return `editions ${EDK[0]} to ${EDK[EDK.length-1]} (${ay===by?`${a} to ${b} ${by}`:`${a} ${ay} to ${b} ${by}`})`})();
+const WC=[['HW','Heavyweight','Heavy','#ff5a4a'],['LHW','Light heavyweight','Light heavy','#ff8f3d'],['MW','Middleweight','Middle','#f5c443'],['WW','Welterweight','Welter','#8fd46a'],['LW','Lightweight','Light','#38d1bd'],['FW','Featherweight','Feather','#6cc4ff'],['BW','Bantamweight','Bantam','#a08cff'],['FLY','Flyweight','Fly','#f27fd6']];
+const WI=Object.fromEntries(WC.map((w,i)=>[w[0],i]));
+const AT={hometown:'Hometown',region:'Home state or region; no hometown found',country:'Home country; no hometown found',unconfirmed:'Unconfirmed: no home found, so placed where they compete',none:'No location found online, so there is no pin',minor:'Home country only: under 18, so the hometown was not looked up'};
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const HOME={lat:30,lng:20,altitude:2.5};
+const $=s=>document.querySelector(s);
+const root=document.documentElement,card=$('#card'),body=$('#body'),q=$('#q'),clr=$('#clr'),chips=$('#chips'),edSel=$('#ed'),load=$('#load'),gEl=$('#globe'),sky=$('#sky'),tourBtn=$('#tour');
+const norm=s=>String(s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// The globe also hears a press that lands on a pin (or its name) and would pick the country underneath, replacing
+// the profile. Note where each press starts, and ignore the country click when it started on a pin.
+let pinDown=false;
+addEventListener('pointerdown',e=>{pinDown=!!(e.target.closest&&e.target.closest('.pin'))},true);
+// and the country's hover box would cover a pin's name: hide it while the pointer is on a pin
+addEventListener('pointerover',e=>{document.body.classList.toggle('onpin',!!(e.target.closest&&e.target.closest('.pin')))},true);
+// Pins show the flag of the prospect's country (square SVG flags inlined from flags.js, so nothing loads from
+// another site), ringed in the weight-class colour (gold for top potential). A prospect with no country, or one
+// not in this table, keeps initials.
+const FLAG={Afghanistan:'af',Angola:'ao',Argentina:'ar',Australia:'au',Austria:'at',Azerbaijan:'az',Bangladesh:'bd',Bolivia:'bo',Brazil:'br',Canada:'ca',Chile:'cl',Colombia:'co','Czech Republic':'cz',Ecuador:'ec',Egypt:'eg',Finland:'fi',France:'fr',Georgia:'ge',Germany:'de',Hungary:'hu',Ireland:'ie',Italy:'it',Jamaica:'jm',Japan:'jp',Kazakhstan:'kz',Kyrgyzstan:'kg',Mexico:'mx',Moldova:'md',Mongolia:'mn',Netherlands:'nl',Panama:'pa',Peru:'pe',Poland:'pl',Russia:'ru',Senegal:'sn',Slovakia:'sk','South Korea':'kr',Spain:'es',Sweden:'se',Tajikistan:'tj',UK:'gb',USA:'us',Uganda:'ug',Ukraine:'ua',Uruguay:'uy',Uzbekistan:'uz',Zimbabwe:'zw'};
+const FLAGS=window.FLAGS||{};
+function setFlag(f){
+  const d=f.el&&f.el.querySelector('.dot');if(!d)return;
+  // UK prospects from Scotland, Northern Ireland or Wales (going by the place) get that nation's flag; England keeps the UK flag.
+  const pl=f.place||'',uk=f.cc==='UK'&&(/Scotland/i.test(pl)?'gb-sct':/Northern Ireland/i.test(pl)?'gb-nir':/Wales/i.test(pl)?'gb-wls':null);
+  // f.fl (Sherdog's nationality, where it differs from the home country) comes first.
+  const c=f.fl||uk||FLAG[f.cc],svg=c&&FLAGS[c];
+  if(d.dataset.fl!==(svg?c:'')){d.dataset.fl=svg?c:'';d.classList.toggle('fl',!!svg);if(svg)d.innerHTML=svg;else d.textContent=f.ini}
+  const home=f.cc?({USA:'United States',UK:'United Kingdom'})[f.cc]||f.cc:'';
+  f.el.title=f.nat&&f.nat!==home?`${f.n} · ${f.nat} (from ${home})`:home?`${f.n} · ${home}`:f.n;
+}
+F.forEach(f=>{
+  const p=f.n.replace(/[^\p{L}\s-]/gu,'').split(/[\s-]+/).filter(Boolean),wc=WC[WI[f.w]]||WC[4];
+  f.id=norm(f.n).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  f.ini=(p[0][0]+(p.length>1?p[p.length-1][0]:'')).toUpperCase();
+  f.wl=wc[1];f.c=wc[3];
+  f.has=typeof f.lat==='number';
+  f.hay=norm([f.n,f.nick,f.wl,f.place,f.cc,f.promo,'edition '+f.ed,f.top?'top potential watchlist':'',...(f.tags||[]).map(t=>t[0])].join(' '));
+  if(!f.has)return;
+  const el=document.createElement('button');
+  el.className='pin';el.tabIndex=-1;el.style.setProperty('--c',f.c);el.setAttribute('aria-label',f.n);
+  el.innerHTML=`<span class="hit"></span><span class="ln" aria-hidden="true"></span><span class="dot">${esc(f.ini)}</span>${f.top?'<span class="st" aria-hidden="true">★</span>':''}<span class="lab">${esc(f.n)}</span>`;
+  if(f.top){el.classList.add('top');el.setAttribute('aria-label',f.n+', top potential')}
+  el.addEventListener('click',e=>{e.stopPropagation();stopTour();if(pick&&pick!==f)openCompare(pick,f);else select(f)});
+  f.el=el;setFlag(f);
+});
+// Fields for the extra filters. Unbeaten: no losses in the main record (pro if they have one, else amateur).
+// Age: the first number given ("Early 20s" counts as 22). Promotions: named promotions; IMMAF events count as
+// IMMAF; national or regional circuits (“Polish tournaments”, “Chinese shows”) count as regional shows.
+const GEN=/shows|tournament|regional|promotions|system|^fights in|^multiple/i;
+F.forEach(f=>{
+  const r=(f.pro||f.am||'').split('-').map(Number);f.unb=r.length>1&&r[1]===0;
+  const a=/early\s*20s/i.test(f.age||'')?22:parseInt(f.age,10);f.agen=isNaN(a)?null:a;
+  f.proms=f.promo?[...new Set(f.promo.split(/,\s*/).map(p=>/IMMAF/i.test(p)?'IMMAF':GEN.test(p)?'Regional shows':p.trim()))]:['Not given'];
+});
+const PROMS=(()=>{const c={};F.filter(f=>!f.ex).forEach(f=>f.proms.forEach(p=>c[p]=(c[p]||0)+1));const tail=['Regional shows','Not given'];
+  return Object.entries(c).filter(([p])=>!tail.includes(p)).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).concat(tail.filter(p=>c[p]).map(p=>[p,c[p]]))})();
+// The menu names only promotions with two or more prospects; the rest (one prospect each) sit under one entry,
+// "Other promotions", and each can still be found by name in the search box.
+const ONE=new Set(PROMS.filter(([p,n])=>n===1&&p!=='Regional shows'&&p!=='Not given').map(([p])=>p)),
+  N_ONE=F.filter(f=>!f.ex&&f.proms.some(p=>ONE.has(p))).length;
+// Prospects placed at the same point or within about 30 km (a capital, a state centre, one city) fan out in a small
+// spiral around the first of them, so each pin can be tapped.
+const P=F.filter(f=>f.has),groups=[];
+[...P].sort((a,b)=>a.n.localeCompare(b.n)).forEach(f=>{
+  const g=groups.find(g=>Math.abs(g[0].lat-f.lat)<.3&&Math.abs(g[0].lng-f.lng)*Math.cos(f.lat*Math.PI/180)<.3);
+  g?g.push(f):groups.push([f])});
+// Until the country outlines load, every pin sits at its true spot (fitFans then spreads each group inside its country).
+P.forEach(f=>{f.plat=f.lat;f.plng=f.lng});
+F.sort((a,b)=>WI[a.w]-WI[b.w]||a.n.localeCompare(b.n));
+
+let wsel='All',eds='All',query='',list=F,cur=null,touring=null,world=null;
+// Extra filters, and compare: pick holds the first prospect while a second is chosen; cmp holds the pair on show.
+let rec='any',age='any',prm='All',unb=false,pick=null,cmp=null;
+// Top potential (was "Watchlist"): the ranked prospects at the top of each edition (f.top). Status tags (f.tags) come from the weekly check.
+let watch=false,sts='All';
+const STS=[...new Set(F.flatMap(f=>(f.tags||[]).map(t=>t[0])))].sort();
+const REC=[['any','Any','Any record'],['pro','Pro','Has a pro record'],['am','Amateur','Amateur only, no pro fights yet']],AGE=[['any','Any','Any age'],['u21','≤20','20 or under'],['mid','21–24','21 to 24'],['o25','25+','25 or over']];
+const nMore=()=>(rec!=='any')+(age!=='any')+(prm!=='All')+(sts!=='All')+unb,anyFilter=()=>wsel!=='All'||eds!=='All'||watch||nMore()>0;
+// Country view: the amber shading counts prospects per home country under the edition and weight filters
+// (not the search box). Tapping a country, or its heading in the list grouped by country, filters the list to it.
+let ctry=null,group='w',cnt={},CF=[],hov=null;
+const CNAME={USA:'United States',UK:'United Kingdom'},cname=c=>CNAME[c]||c;
+const cslug=c=>'country-'+norm(c).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+const CCS=[...new Set(F.map(f=>f.cc).filter(Boolean))];
+const SHADE=[[255,224,102,.72],[240,155,86,.76],[96,170,255,.8],[112,186,132,.84]],BK=['1','2–4','5–9','10+'];
+const bk=k=>k>=10?3:k>=5?2:k>=2?1:0,rgba=(k,x=0)=>{const[r,g,b,a]=SHADE[bk(k)];return`rgba(${r},${g},${b},${a+x})`};
+const pl=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
+// Ex-prospects (f.ex: the date the owner moved them off) are left out of the main globe, its counts and its menus,
+// and show only in the "Ex-prospects" view.
+let exMode=false;
+const NEX=()=>F.filter(f=>f.ex).length;
+const unplaced=F.length-P.length;
+function renderSub(){
+  const M=F.filter(f=>!f.ex),nC=new Set(M.map(f=>f.cc).filter(Boolean)).size,ne=NEX();
+  $('#sub').textContent=!F.length?'The prospect list could not load. Reload to try again.'
+    :exMode?`${pl(ne,'ex-prospect')}: prospects from On the Map taken off the main globe. Spin the globe, tap a pin or search.`
+    :`${M.length} MMA prospects from ${nC} countries, from ${edAll} of On the Map. Spin the globe, tap a pin or search.`;
+  // the button counts, and shows only for, ex-prospects in the chosen weight class, edition and country
+  // (it stays on while their view is open, so there is a way back)
+  const nIn=F.filter(f=>f.ex&&(wsel==='All'||f.w===wsel)&&(eds==='All'||String(f.ed)===eds)&&(!ctry||f.cc===ctry)).length;
+  const b=$('#exc');b.hidden=!nIn&&!exMode;b.setAttribute('aria-pressed',exMode);b.textContent=nIn?`Ex-prospects (${nIn})`:'Ex-prospects';
+}
+function setEx(on){
+  if(exMode===on)return;exMode=on;
+  if(cmp||cur)close({hash:false});if(pick)cancelPick();if(ctry)ctry=null;
+  renderSub();onFilterChange();
+  if(location.hash.slice(1)!==(on?'ex-prospects':''))location.hash=on?'ex-prospects':'';
+}
+
+function renderEds(){
+  edSel.innerHTML='<option value="All">All editions</option>'+Object.keys(ED).map(k=>`<option value="${k}">Ed. ${k} · ${esc(ED[k].when)}</option>`).join('');
+  sizeEd();
+}
+// A select is as wide as its longest option; fit the edition menu to the option on show instead.
+function sizeEd(){
+  const o=edSel.options[edSel.selectedIndex];if(!o)return;
+  const g=sizeEd.g||(sizeEd.g=document.createElement('canvas').getContext('2d'));
+  g.font=getComputedStyle(edSel).font||'500 13px Inter,system-ui,sans-serif';
+  edSel.style.width=Math.ceil(g.measureText(o.text).width+10+26+2)+'px';
+}
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(sizeEd);
+function renderMore(){
+  document.querySelectorAll('#more .seg').forEach(g=>{const k=g.dataset.f,v=k==='rec'?rec:age;
+    g.innerHTML=(k==='rec'?REC:AGE).map(([id,l,t])=>`<button data-v="${id}" aria-pressed="${id===v}" title="${t}" aria-label="${t}">${l}</button>`).join('')});
+  const ps=$('#prm'),opt=([p,n])=>`<option value="${esc(p)}">${esc(p)} (${n})</option>`,tl=['Regional shows','Not given'],body=PROMS.filter(([p])=>!tl.includes(p));
+  if(!ps.options.length)ps.innerHTML='<option value="All">All promotions</option>'
+    +body.filter(x=>x[1]>1).map(opt).join('')
+    +`<optgroup label="Other">${opt(['Other promotions',N_ONE]).replace('value="Other promotions"','value="__one"')}${PROMS.filter(([p])=>tl.includes(p)).map(opt).join('')}</optgroup>`;
+  ps.value=prm;$('#unb').checked=unb;
+  const ss=$('#sts');$('#stsr').hidden=!STS.length;
+  if(STS.length&&!ss.options.length)ss.innerHTML='<option value="All">Any status</option>'+STS.map(t=>`<option value="${esc(t)}">${esc(t)} (${F.filter(f=>!f.ex&&(f.tags||[]).some(x=>x[0]===t)).length})</option>`).join('');
+  ss.value=sts;
+  const n=nMore(),b=$('#mfn');b.hidden=!n;b.textContent=n;
+}
+function renderWatch(){$('#wlc').setAttribute('aria-pressed',watch)}
+function renderChips(){
+  chips.innerHTML=[['All','All','All']].concat(WC).map(w=>`<button class="chip" data-w="${w[0]}" aria-pressed="${w[0]===wsel}"${w[3]?` style="--c:${w[3]}" title="${w[1]}"`:''}>${w[3]?'<i></i>':''}${w[2]}</button>`).join('');
+}
+function filter(){
+  const t=norm(query.trim()).split(/\s+/).filter(Boolean);
+  const base=F.filter(f=>!!f.ex===exMode&&(wsel==='All'||f.w===wsel)&&(eds==='All'||String(f.ed)===eds)
+    &&(rec==='any'||(rec==='pro'?!!f.pro:!f.pro))&&(!unb||f.unb)&&(prm==='All'||(prm==='__one'?f.proms.some(p=>ONE.has(p)):f.proms.includes(prm)))
+    &&(!watch||f.top)&&(sts==='All'||(f.tags||[]).some(t=>t[0]===sts))
+    &&(age==='any'||(f.agen!=null&&(age==='u21'?f.agen<=20:age==='mid'?f.agen>=21&&f.agen<=24:f.agen>=25))));
+  cnt={};base.forEach(f=>{if(f.cc)cnt[f.cc]=(cnt[f.cc]||0)+1});
+  list=base.filter(f=>(!ctry||f.cc===ctry)&&t.every(w=>f.hay.includes(w)));
+  if(watch)list.sort((a,b)=>b.ed-a.ed||a.top-b.top);
+  P.forEach(f=>{f.el.classList.toggle('dim',!list.includes(f));f.el.classList.toggle('gone',!!f.ex!==exMode)});
+  $('#lgT').textContent=(exMode?'Ex-prospects':'Prospects')+' per country'+(anyFilter()?', filtered':'');
+  renderSub();
+  shade();
+}
+const recOf=f=>f.pro?`${f.pro} pro`:f.am?`${f.am} amateur`:'';
+const rowHTML=f=>`<button class="row" data-id="${f.id}"><span class="av" style="--c:${f.c}">${esc(f.ini)}</span><span><b>${esc(f.n)}${f.top?'<span class="s" title="Top potential" aria-label="top potential">★</span>':''}</b><small>${[watch&&f.top?'No. '+f.top:'',recOf(f),f.cc||(f.has?f.place.replace(/\s*\(.*\)$/,''):'Location not found'),watch?'':'Ed. '+f.ed].filter(Boolean).map(esc).join(' · ')}</small></span></button>`;
+// Stats view: counts for the prospects in the list (so they follow the filters, top potential and the search box).
+const BAR_C='rgb(252,182,64)',BAR_N='#9fb3cf';
+function statsHTML(){
+  const n=list.length,cnt1=(arr,key)=>{const c=new Map();arr.forEach(f=>[].concat(key(f)).forEach(k=>k!=null&&c.set(k,(c.get(k)||0)+1)));return c};
+  const tiles=[['Prospects',n],['Countries',new Set(list.map(f=>f.cc).filter(Boolean)).size],['Unbeaten',list.filter(f=>f.unb).length],['With a pro record',list.filter(f=>f.pro).length]];
+  // rows: [label, count, filter kind, filter value (null: not a link), colour, dot colour]
+  const chart=(title,rows,note='')=>{if(!rows.length)return'';const max=Math.max(...rows.map(r=>r[1]));
+    return `<h3 class="sh"><span>${title}</span>${note?`<small>${note}</small>`:''}</h3>`+rows.map(([l,v,k,val,b,dot])=>{
+      const inner=`<span class="sl">${dot?`<i style="--c:${dot}"></i>`:''}<span>${esc(l)}</span></span><span class="sbar"><i style="--p:${(v/max).toFixed(3)};--b:${b}"></i><b>${v}</b></span>`;
+      return val!=null?`<button class="sb" data-sk="${k}" data-sv="${esc(val)}" aria-label="${esc(l)}: ${pl(v,'prospect')}. Show them in the list" title="Show ${esc(l)} in the list">${inner}</button>`
+        :`<div class="sb" role="img" aria-label="${esc(l)}: ${pl(v,'prospect')}">${inner}</div>`}).join('')};
+  const wc=cnt1(list,f=>f.w),ws=WC.filter(w=>wc.get(w[0])).map(w=>[w[1],wc.get(w[0]),'w',w[0],w[3],w[3]]);
+  const cc=[...cnt1(list,f=>f.cc||null)].sort((a,b)=>b[1]-a[1]||cname(a[0]).localeCompare(cname(b[0])));
+  const cs=cc.slice(0,10).map(([c,v])=>[cname(c),v,'c',c,(([r,g,b])=>`rgb(${r},${g},${b})`)(SHADE[bk(cnt[c]||v)])]);
+  const ec=cnt1(list,f=>String(f.ed)),es=EDK.filter(k=>ec.get(String(k))).map(k=>[`Edition ${k} · ${ED[k].when}`,ec.get(String(k)),'e',String(k),BAR_N]);
+  const pc=[...cnt1(list,f=>f.proms.filter(p=>p!=='Not given'))].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+  const ps=pc.slice(0,10).map(([p,v])=>[p,v,'p',ONE.has(p)?null:p,BAR_N]);
+  const ac=cnt1(list,f=>f.agen==null?'none':f.agen<=20?'u21':f.agen<=24?'mid':'o25');
+  const as=AGE.filter(a=>a[0]!=='any'&&ac.get(a[0])).map(a=>[a[2].replace(/^./,c=>c.toUpperCase()),ac.get(a[0]),'a',a[0],BAR_N]).concat(ac.get('none')?[['Age not given',ac.get('none'),'a',null,BAR_N]]:[]);
+  const filtered=anyFilter()||query.trim();
+  return `<div class="sv"><dl class="stats">${tiles.map(([l,v])=>`<div><dt>${l}</dt><dd>${v}</dd></div>`).join('')}</dl>`
+    +chart('By weight class',ws)
+    +chart('By country',cs,cc.length>10?`Top 10 of ${cc.length}`:'')+(cc.length>10?`<button class="btn link more2" data-sk="all" data-sv="1">See all ${cc.length} countries in the list</button>`:'')
+    +chart('By promotion',ps,pc.length>10?`Top 10 of ${pc.length}`:'')
+    +chart('By edition',es)+chart('By age',as)
+    +`<p class="note">Counts are for the ${pl(n,'prospect')} ${filtered?'that match the filters and search':'on the globe'}. Tap a row to see those prospects in the list. A prospect can count under more than one promotion; national and regional circuits count as regional shows.</p></div>`;
+}
+// A row in the stats view applies that filter and shows the list.
+function applyStat(k,v){
+  stopTour();
+  if(k==='all'){group='c';renderList();body.scrollTop=0;return}
+  group='w';
+  if(k==='c'){pickCountry(v);return}
+  if(k==='w'){wsel=v;renderChips()}
+  else if(k==='e'){eds=v;edSel.value=v}
+  else if(k==='p'){prm=v;renderMore()}
+  else if(k==='a'){age=v;renderMore()}
+  onFilterChange();body.scrollTop=0;
+}
+function renderList(){
+  const filtered=anyFilter()||query;
+  let h=ctry?`<div class="cbar"><div><b>${esc(cname(ctry))}</b><small>${pl(list.length,'prospect')}${filtered?' with these filters':''}</small></div><button class="btn" id="allc">All countries</button></div>`
+    :`<div class="seg" role="group" aria-label="Group the list by"><button data-g="w" aria-pressed="${group==='w'}">${watch?'By edition':'By weight class'}</button><button data-g="c" aria-pressed="${group==='c'}">By country</button><button data-g="s" aria-pressed="${group==='s'}">Stats</button></div>`;
+  if(exMode&&!ctry)h=`<div class="exbar"><div><b>Ex-prospects</b><small>Taken off the main globe; shown only here</small></div><button class="btn" id="exx">Back to the globe</button></div>`+h;
+  if(pick)h=`<div class="pick" style="--c:${pick.c}"><span class="av">${esc(pick.ini)}</span><div><b>Compare with ${esc(pick.n)}</b><small>Pick a second prospect from the list or the globe</small></div><button class="btn" id="pickx">Cancel</button></div>`+h;
+  if(!list.length){body.innerHTML=h+`<div class="empty"><p>No prospects match these filters${query?` and “${esc(query)}”`:''}.</p><button class="btn" id="reset">Show all prospects</button></div>`;return}
+  if(group==='s'&&!ctry){body.innerHTML=h+statsHTML();return}
+  if(group==='c'&&!ctry){
+    const by={};list.forEach(f=>(by[f.cc||'']??=[]).push(f));
+    Object.entries(by).sort((a,b)=>b[1].length-a[1].length||(a[0]?cname(a[0]):'~').localeCompare(b[0]?cname(b[0]):'~')).forEach(([c,g])=>{
+      h+=c?`<button class="grp" data-cc="${esc(c)}" title="Show ${esc(cname(c))} on the globe"><span><i class="sw" style="--s:${rgba(g.length)}"></i>${esc(cname(c))}</span><span>${g.length}</span></button>`
+        :`<div class="grp"><span>No country given</span><span>${g.length}</span></div>`;
+      h+=g.map(rowHTML).join('');
+    });
+  }else if(watch){
+    // top potential reads as each edition's ranking, newest edition first
+    Object.keys(ED).sort((a,b)=>b-a).forEach(k=>{const g=list.filter(f=>String(f.ed)===k).sort((a,b)=>a.top-b.top);
+      if(g.length)h+=`<div class="grp"><span>Edition ${k} · ${esc(ED[k].when)}</span><span>Top ${F.filter(f=>f.top&&!!f.ex===exMode&&String(f.ed)===k).length}</span></div>`+g.map(rowHTML).join('')});
+  }else for(const w of WC){const g=list.filter(f=>f.w===w[0]);if(g.length)h+=`<div class="grp"><span><i style="--c:${w[3]}"></i>${w[1]}</span><span>${g.length}</span></div>`+g.map(rowHTML).join('')}
+  body.innerHTML=h+`<p class="note">Profiles summarise <a href="${SERIES}" target="_blank" rel="noopener">On the Map</a> by James Colwell at MMA Prospect Vault, ${edSpan}. Records and ages are as the articles gave them, except where a profile says a figure was updated (checked ${CHECKED}). Pins mark the hometown where one was found online (or supplied by the map's editor), otherwise the home state or country; “unconfirmed” pins sit where the fighter competes.${unplaced?` ${unplaced} prospects with no location found have no pin.`:''}</p>`;
+}
+const listOf=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
+const whereOf=f=>{const m=/^(.*?)\s*\(.*\)$/.exec(f.place||''),main=m?m[1]:f.place||'';return f.has?main+(f.cc&&!main.includes(f.cc)?`, ${f.cc}`:''):'Not found online'};
+const streakOf=f=>{if(!f.streak)return'';if(f.streak==='L')return'None (lost last fight)';if(f.streak==='D')return'None (drew last fight)';const m=/^(\d+)W$/.exec(f.streak);return m?`${m[1]} ${m[1]==='1'?'win':'wins'}`:`Unbeaten ${f.streak}`};
+// Link into the article at the prospect's write-up, using a text fragment (#:~:text=). Each write-up opens with the
+// bold name followed by a colon ("Name: 21 years old, ..."), while the "Highest potential" list at the top of the
+// article has the name with no colon, so the link asks only for the name followed by a colon. No looser fallbacks:
+// the browser scrolls to whichever match comes first on the page, so a plain-name fallback would pull it back up to
+// the list. If the name isn't found with a colon (or the browser lacks text fragments), the article opens at the top.
+const tfEnc=s=>encodeURIComponent(s).replace(/-/g,'%2D');
+// The prospect's Sherdog page: sd if set, else the Sherdog page used in the records check or as the location source.
+const sdOf=f=>f.sd||(f.chk&&/sherdog\.com\/fighter\//i.test(f.chk.s||'')?f.chk.s:'')||(/sherdog\.com\/fighter\//i.test(f.src||'')?f.src:'');
+function atName(url,f){
+  return url+(url.includes('#')?'':'#')+':~:text='+tfEnc(f.n.trim())+',-'+tfEnc(':');
+}
+// Scouting notes in order: style first, then other positives, neutral, negatives (stable within each group).
+// Kinds come from NOTE_KINDS in fighters.js; if a prospect's letters don't match their notes, every note is neutral.
+const NK=window.NOTE_KINDS||{},NKO={s:0,p:1,n:2,x:3},NKL={s:'Style',p:'Positive',n:'Neutral',x:'Negative'};
+function noteItems(f){
+  const ns=f.notes||[],k=NK[f.n]||'',ok=k.length===ns.length&&/^[spnx]*$/.test(k);
+  return ns.map((x,i)=>[x,ok?k[i]:'n',i]).sort((a,b)=>NKO[a[1]]-NKO[b[1]]||a[2]-b[2])
+    .map(([x,c])=>`<li class="k-${c}"><span class="sr">${NKL[c]}: </span>${esc(x)}</li>`).join('');
+}
+function renderProfile(f){
+  const i=list.indexOf(f),e=ED[f.ed]||{},st=[];
+  const was=f.was||{},wasNote=k=>was[k]==='pro'?'Listed as amateur on Sherdog':was[k]?`${was[k]} in the article`:'';
+  if(f.pro)st.push(['Pro record',f.pro,wasNote('pro')]);
+  if(f.am)st.push(['Amateur record',f.am,wasNote('am')]);
+  if(f.age)st.push(['Age',f.age]);
+  if(f.streak==='L')st.push(['Win streak','None','Lost last fight']);
+  else if(f.streak==='D')st.push(['Win streak','None','Drew last fight']);
+  else if(f.streak){const m=/^(\d+)W$/.exec(f.streak);st.push([m?'Win streak':'Unbeaten run',m?m[1]:f.streak,f.stn])}
+  const cells=st.map((s,j)=>`<div${st.length%2&&j===st.length-1?' class="span"':''}><dt>${s[0]}</dt><dd>${esc(s[1])}</dd>${s[2]?`<small>${esc(s[2])}</small>`:''}</div>`);
+  const ov=(f.ov&&f.ov.v)||{},ck=['pro','am','streak'].some(k=>k in ov)?null:f.chk,lk=ck&&ck.s&&!ck.t?[`<a href="${esc(ck.s)}" target="_blank" rel="noopener">Sherdog</a>`]:[],
+    chkLine=ck?`<p class="chk">${esc(listOf(ck.f).replace(/^./,c=>c.toUpperCase()))}${lk.length?' from '+lk.join(''):''}, checked ${CHECKED}.</p>`:'';
+  const m=/^(.*?)\s*\((.*)\)$/.exec(f.place||''),main=m?m[1]:f.place||'',extra=m?m[2].replace(/^unconfirmed;\s*/i,'').replace(/^per article$/i,'per the article'):'';
+  const where=f.has?main+(f.cc&&!main.includes(f.cc)?`, ${f.cc}`:''):'Not found online';
+  cells.push(`<div class="span loc"><dt>From</dt><dd class="txt">${esc(where)}</dd>${extra?`<small>${esc(extra[0].toUpperCase()+extra.slice(1))}</small>`:''}<small>${esc(AT[f.at]||'')}${f.src?` · <a href="${esc(f.src)}" target="_blank" rel="noopener">source</a>`:''}</small></div>`);
+  body.innerHTML=`<article class="pf" style="--c:${f.c}">
+<div class="pf-top"><button class="btn link" id="back">‹ ${ctry?esc(cname(ctry)):exMode?'Ex-prospects':'All prospects'}</button><span>${i>=0?`${i+1} of ${list.length}`:''}</span></div>
+<div class="pf-head"><span class="av big">${esc(f.ini)}</span><div><h2>${esc(f.n)}</h2>${f.nick?`<p class="nick">“${esc(f.nick)}”</p>`:''}</div></div>
+<div class="tags">${f.top?`<span class="tag top">★ Top potential: No. ${f.top} in Edition ${f.ed}</span>`:''}${f.ex?`<span class="tag" title="Taken off the main globe ${esc(f.ex)}">Ex-prospect</span>`:''}<span class="tag d">${esc(f.wl)}</span><span class="tag">Edition ${f.ed}</span>${f.promo?`<span class="tag">${esc(f.promo)}</span>`:''}${(f.tags||[]).map(t=>`<span class="tag stt" title="${esc(t[1])}">${esc(t[0])}</span>`).join('')}</div>
+${f.tags&&f.tags.length?`<p class="chk">${esc(f.tags.map(t=>t[1]).join('. '))}.${'tags' in ov?'':` Checked ${CHECKED}.`}</p>`:''}
+<dl class="stats">${cells.join('')}</dl>${chkLine}
+<h3>Scouting notes</h3><ul>${noteItems(f)}</ul>
+${f.excerpt?`<h3>From the article</h3><blockquote>${esc(f.excerpt)}</blockquote>`:''}
+${e.url?`<a class="read" href="${esc(atName(e.url,f))}" target="_blank" rel="noopener">Read the full write-up in ${esc(e.t)} ↗</a>`:''}
+${f.tap?`<a class="read" href="${esc(f.tap)}" target="_blank" rel="noopener">Tapology profile ↗</a>`:''}
+${editBits(f)}<button class="btn cmpb" id="cmpgo">Compare with another prospect</button>
+<div class="pnav"><button class="btn" id="prev">‹ Previous</button><button class="btn" id="next">Next ›</button></div></article>`;
+  body.scrollTop=0;
+}
+function select(f,{fly=true,hash=true}={}){
+  if(f&&!!f.ex!==exMode){exMode=!!f.ex;renderSub();filter()}
+  if(editing){editing=null;stopPlacing();applyEdits({render:false})}
+  cur=f;cmp=null;pick=null;setArc();card.classList.add('open');renderProfile(f);
+  P.forEach(x=>x.el.classList.toggle('sel',x===f));
+  if(hash&&location.hash.slice(1)!==f.id)location.hash=f.id;
+  if(fly&&world&&f.has){
+    world.controls().autoRotate=false;
+    const a=Math.min(1.35,Math.max(.7,world.pointOfView().altitude));
+    world.pointOfView({lat:f.plat,lng:f.plng,altitude:a},RM?0:1500);
+  }
+}
+function close({hash=true}={}){
+  if(editing){editing=null;stopPlacing();applyEdits({render:false})}
+  cur=null;cmp=null;setArc();card.classList.remove('open');
+  P.forEach(x=>x.el.classList.remove('sel'));
+  renderList();
+  const want=ctry?cslug(ctry):'';
+  if(hash&&location.hash.slice(1)!==want)location.hash=want;
+}
+// Shade each prospect country on the globe; the chosen country is outlined and raised a little.
+// The shading sits just above the painted surface: any higher and it slides against the painted borders and names
+// as the globe turns (seen as shaking on big countries near the edge, like Russia and Brazil).
+function shade(){
+  if(!world||!CF.length)return;
+  world.polygonsData(CF.filter(c=>cnt[c.cc]||c.cc===ctry))
+    .polygonCapColor(d=>cnt[d.cc]?rgba(cnt[d.cc],d===hov?.12:0):'rgba(0,0,0,0)')
+    .polygonStrokeColor(d=>d===hov||d.cc===ctry?'rgba(255,240,212,.95)':cnt[d.cc]?'rgba(255,196,110,.7)':'rgba(0,0,0,0)')
+    .polygonAltitude(d=>d.cc===ctry?.004:.0016);
+}
+function flyTo(cc){
+  const c=CF.find(x=>x.cc===cc);if(!world||!c)return;
+  world.controls().autoRotate=false;
+  world.pointOfView({lat:c.lat,lng:c.lng,altitude:c.alt},RM?0:1500);
+}
+function pickCountry(cc,{fly=true,hash=true}={}){
+  stopTour();ctry=cc;cur=null;cmp=null;setArc();card.classList.remove('open');
+  P.forEach(x=>x.el.classList.remove('sel'));
+  filter();renderList();body.scrollTop=0;
+  if(hash&&location.hash.slice(1)!==cslug(cc))location.hash=cslug(cc);
+  if(fly)flyTo(cc);
+}
+function clearCountry({hash=true}={}){
+  ctry=null;filter();if(cur)renderProfile(cur);else renderList();
+  if(hash&&!cur&&location.hash)location.hash='';
+}
+// The prospect countries' outlines, with a roomy point and a zoom level to fly to for each.
+function buildCountries(){
+  const topo=window.Datamap&&Datamap.prototype.worldTopo;if(!(topo&&topo.objects&&window.topojson&&window.d3))return[];
+  const obj=topo.objects.world||Object.values(topo.objects)[0],want=new Set(CCS);
+  return topojson.feature(topo,obj).features.map(ft=>{
+    const n=ft.properties&&ft.properties.name,cc=ALIAS[n]||n;if(!want.has(cc))return null;
+    const polys=ft.geometry.type==='Polygon'?[ft.geometry.coordinates]:ft.geometry.coordinates;
+    let big=polys[0],ba=-1,tot=0;for(const p of polys){let a=d3.geoArea({type:'Polygon',coordinates:p});a=Math.min(a,4*Math.PI-a);tot+=a;if(a>ba){ba=a;big=p}}
+    const s=labelSpot(big);if(!s)return null;
+    // A landmass that crosses the 180° line (Russia's far east) would be stretched round the whole planet and tint it:
+    // keep its longitudes continuous instead (170..190 rather than 170..-170).
+    const geometry={type:'MultiPolygon',coordinates:polys.map(p=>{const xs=p[0].map(c=>c[0]);
+      return Math.max(...xs)-Math.min(...xs)>180?p.map(r=>r.map(([x,y])=>[x<0?x+360:x,y])):p})};
+    return{cc,name:cname(cc),geometry,lat:s.lat,lng:s.lng,alt:Math.min(2.2,Math.max(.8,.4+Math.sqrt(tot)*3))};
+  }).filter(Boolean);
+}
+// Compare: choose the first prospect in a profile, then a second from the list or the globe. The two sit side by
+// side in the panel, both pins stay lit, and an arc joins them on the globe.
+function startPick(f){
+  stopTour();pick=f;cur=null;cmp=null;setArc();card.classList.remove('open');
+  P.forEach(x=>x.el.classList.toggle('sel',x===f));
+  renderList();body.scrollTop=0;
+  const want=ctry?cslug(ctry):'';if(location.hash.slice(1)!==want)location.hash=want;
+}
+function cancelPick(){pick=null;P.forEach(x=>x.el.classList.remove('sel'));renderList()}
+function setArc(){if(world)world.arcsData(cmp&&cmp[0].has&&cmp[1].has?[{a:cmp[0],b:cmp[1]}]:[])}
+function flyPair(a,b){
+  if(!world||!window.d3||!a.has||!b.has)return;
+  const A=[a.plng,a.plat],B=[b.plng,b.plat],m=d3.geoInterpolate(A,B)(.5),deg=d3.geoDistance(A,B)*180/Math.PI;
+  world.controls().autoRotate=false;
+  const k=innerWidth<=600?1.45:1;// the phone's view of the globe is narrow, so stand further back
+  world.pointOfView({lat:m[1],lng:m[0],altitude:k*Math.min(2.6,Math.max(.9,.75+deg/40))},RM?0:1500);
+}
+function openCompare(a,b,{fly=true,hash=true}={}){
+  if(!a||!b||a===b)return;
+  stopTour();cmp=[a,b];pick=null;cur=null;card.classList.add('open');
+  P.forEach(x=>x.el.classList.toggle('sel',x===a||x===b));
+  renderCompare();setArc();
+  const h=`${a.id}--vs--${b.id}`;if(hash&&location.hash.slice(1)!==h)location.hash=h;
+  if(fly)flyPair(a,b);
+}
+function renderCompare(){
+  const[a,b]=cmp,first=f=>esc(f.n.split(/\s+/)[0]);
+  const row=(l,fn,num)=>{const va=fn(a),vb=fn(b);return`<tr><th scope="row">${l}</th>${[va,vb].map(v=>`<td class="${v?num?'n':'':'na'}">${v?esc(v):'—'}</td>`).join('')}</tr>`};
+  const who=f=>`<button class="who" data-id="${f.id}" title="Open ${esc(f.n)}'s profile"><span class="av big" style="--c:${f.c}">${esc(f.ini)}</span><b>${esc(f.n)}</b><small>${esc(f.wl)}</small></button>`;
+  const notes=f=>`<div style="--c:${f.c}"><b>${esc(f.n)}</b><ul>${noteItems(f)}</ul></div>`;
+  body.innerHTML=`<article class="pf">
+<div class="pf-top"><button class="btn link" id="back">‹ ${ctry?esc(cname(ctry)):exMode?'Ex-prospects':'All prospects'}</button><button class="btn link" id="swap">Swap sides</button></div>
+<div class="vs">${who(a)}<span class="vsx">vs</span>${who(b)}</div>
+<table class="ct"><caption class="sr">${esc(a.n)} compared with ${esc(b.n)}</caption><thead class="sr"><tr><th>Detail</th><th>${esc(a.n)}</th><th>${esc(b.n)}</th></tr></thead><tbody>
+${row('Pro record',f=>f.pro,1)}${row('Amateur record',f=>f.am,1)}${row('Age',f=>f.age,1)}${row('Win streak',streakOf)}
+${row('Edition',f=>'Edition '+f.ed)}${row('Top potential',f=>f.top?`No. ${f.top} in Edition ${f.ed}`:'')}${row('Status',f=>(f.tags||[]).map(t=>t[0]).join(', '))}${row('Promotion',f=>f.promo)}${row('From',whereOf)}
+</tbody></table>
+<h3>Scouting notes</h3><div class="cn">${notes(a)}${notes(b)}</div>
+<button class="btn cmpb" id="cmpchg">Compare ${first(a)} with someone else</button>
+<div class="pnav"><button class="btn" data-id="${a.id}">Open ${first(a)}</button><button class="btn" data-id="${b.id}">Open ${first(b)}</button></div></article>`;
+  body.scrollTop=0;
+}
+function step(d){
+  const L=list.length?list:F;
+  const i=L.indexOf(cur);
+  select(L[i<0?0:(i+d+L.length)%L.length]);
+}
+function stopTour(){if(touring){clearInterval(touring);touring=null;tourBtn.setAttribute('aria-pressed','false')}}
+function startTour(){
+  stopTour();
+  tourBtn.setAttribute('aria-pressed','true');
+  step(1);
+  touring=setInterval(()=>step(1),6000);
+}
+function zoom(k){
+  if(!world)return;
+  const p=world.pointOfView();
+  world.pointOfView({lat:p.lat,lng:p.lng,altitude:Math.min(5,Math.max(.25,p.altitude*k))},RM?0:500);
+}
+function onFilterChange(){sizeEd();filter();if(cur||cmp)close();else renderList()}
+
+chips.addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;stopTour();wsel=b.dataset.w;renderChips();onFilterChange()});
+edSel.addEventListener('change',()=>{stopTour();eds=edSel.value;onFilterChange()});
+// Phone: the list is a sheet with a low, a middle and a tall stop. Drag the handle or the title to slide it (it
+// snaps to the nearest stop, or the next one on a flick), or tap the handle to step it up, and down from the top.
+// The globe re-centres in the space left above it.
+const grab=$('#grab'),mob=()=>innerWidth<=600;
+const stops=()=>{const H=innerHeight;return[Math.round(Math.min(200,H*.3)),Math.round(H*.52),Math.round(H-Math.max(60,H*.08))]};
+let sheet=1,drag=null,lastDrag=0;
+function setSheet(i){
+  if(!mob())return;
+  sheet=Math.max(0,Math.min(2,i));
+  root.style.setProperty('--sh',stops()[sheet]+'px');root.classList.toggle('full',sheet===2);
+  grab.setAttribute('aria-expanded',sheet===2);grab.setAttribute('aria-label',sheet===2?'Show less of the list':'Show more of the list');
+  clearTimeout(setSheet.t);setSheet.t=setTimeout(()=>{fit();if(world)world.pointOfView(world.pointOfView())},340);
+}
+card.addEventListener('pointerdown',e=>{
+  if(!mob()||!e.target.closest('.grab,.head h1,.head .sub'))return;
+  drag={id:e.pointerId,y:e.clientY,h:card.getBoundingClientRect().height,t:performance.now(),moved:false};
+});
+addEventListener('pointermove',e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  const dy=drag.y-e.clientY;
+  if(!drag.moved){if(Math.abs(dy)<6)return;drag.moved=true;card.classList.add('drag')}
+  const s=stops();root.style.setProperty('--sh',Math.max(s[0]-40,Math.min(s[2]+12,drag.h+dy))+'px');
+  e.preventDefault();
+},{passive:false});
+const endDrag=e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  const d=drag;drag=null;if(!d.moved)return;
+  card.classList.remove('drag');lastDrag=Date.now();
+  const s=stops(),h=card.getBoundingClientRect().height,dy=d.y-e.clientY,fast=Math.abs(dy)/(performance.now()-d.t)>.5;
+  let i=s.reduce((b,x,k)=>Math.abs(x-h)<Math.abs(s[b]-h)?k:b,0);
+  if(fast&&i===sheet)i+=Math.sign(dy);
+  setSheet(i);
+};
+addEventListener('pointerup',endDrag);addEventListener('pointercancel',endDrag);
+grab.addEventListener('click',()=>{if(Date.now()-lastDrag<400)return;setSheet(sheet===2?1:sheet+1)});
+addEventListener('resize',()=>{if(mob())setSheet(sheet);else{root.style.removeProperty('--sh');root.classList.remove('full')}});
+$('#mf').addEventListener('click',()=>{const m=$('#more'),open=m.hidden;m.hidden=!open;$('#mf').setAttribute('aria-expanded',open)});
+$('#more').addEventListener('click',e=>{const b=e.target.closest('.seg button');if(!b)return;stopTour();
+  if(b.parentNode.dataset.f==='rec')rec=b.dataset.v;else age=b.dataset.v;renderMore();onFilterChange()});
+$('#prm').addEventListener('change',e=>{stopTour();prm=e.target.value;renderMore();onFilterChange()});
+$('#unb').addEventListener('change',e=>{stopTour();unb=e.target.checked;renderMore();onFilterChange()});
+$('#sts').addEventListener('change',e=>{stopTour();sts=e.target.value;renderMore();onFilterChange()});
+$('#wlc').addEventListener('click',()=>{stopTour();watch=!watch;renderWatch();onFilterChange()});
+$('#exc').addEventListener('click',()=>{stopTour();setEx(!exMode)});
+$('#fclr').addEventListener('click',()=>{stopTour();rec='any';age='any';prm='All';sts='All';unb=false;renderMore();onFilterChange()});
+q.addEventListener('input',()=>{stopTour();query=q.value;clr.hidden=!query;onFilterChange()});
+clr.addEventListener('click',()=>{q.value='';query='';clr.hidden=true;onFilterChange();q.focus()});
+body.addEventListener('click',e=>{
+  const t=e.target.closest('button');if(!t)return;
+  if(t.dataset.id){stopTour();const f=F.find(x=>x.id===t.dataset.id);if(pick&&pick!==f&&!t.closest('.pick'))openCompare(pick,f);else select(f)}
+  else if(t.id==='cmpgo'){startPick(cur)}
+  else if(t.id==='exx'){stopTour();setEx(false)}
+  else if(t.id==='edgo'){stopTour();renderEdit(cur)}
+  else if(t.id==='edx'||t.id==='edx2'){editing=null;stopPlacing();applyEdits()}
+  else if(t.id==='e_save'){saveEdit(editing)}
+  else if(t.id==='e_undo'){undoEdit(editing)}
+  else if(t.id==='e_tap'){placing?stopPlacing():startPlacing()}
+  else if(t.id==='pickx'){cancelPick()}
+  else if(t.id==='cmpchg'){startPick(cmp[0])}
+  else if(t.id==='swap'){openCompare(cmp[1],cmp[0],{fly:false})}
+  else if(t.dataset.sk){applyStat(t.dataset.sk,t.dataset.sv)}
+  else if(t.dataset.g){group=t.dataset.g;renderList();body.scrollTop=0}
+  else if(t.dataset.cc){pickCountry(t.dataset.cc)}
+  else if(t.id==='allc'){stopTour();clearCountry()}
+  else if(t.id==='back'){stopTour();close()}
+  else if(t.id==='prev'){stopTour();step(-1)}
+  else if(t.id==='next'){stopTour();step(1)}
+  else if(t.id==='reset'){q.value='';query='';clr.hidden=true;wsel='All';eds='All';edSel.value='All';ctry=null;rec='any';age='any';prm='All';sts='All';unb=false;watch=false;renderWatch();renderChips();renderMore();onFilterChange();if(location.hash)location.hash=''}
+});
+$('#zin').addEventListener('click',()=>zoom(.65));
+$('#zout').addEventListener('click',()=>zoom(1.55));
+$('#home').addEventListener('click',()=>{stopTour();if(!world)return;world.pointOfView(HOME,RM?0:1200);world.controls().autoRotate=!RM});
+tourBtn.addEventListener('click',()=>touring?stopTour():startTour());
+addEventListener('keydown',e=>{
+  if(editing){if(e.key==='Escape'&&placing)stopPlacing();return}
+  if(e.target===q||e.target.tagName==='SELECT'){if(e.key==='Escape')e.target.blur();return}
+  if(e.key==='Escape'&&(cur||cmp)){stopTour();close()}
+  else if(e.key==='Escape'&&pick){cancelPick()}
+  else if(e.key==='Escape'&&ctry){stopTour();clearCountry()}
+  else if(cur&&e.key==='ArrowRight'){stopTour();step(1)}
+  else if(cur&&e.key==='ArrowLeft'){stopTour();step(-1)}
+});
+addEventListener('hashchange',()=>{
+  const h=location.hash.slice(1),f=F.find(x=>x.id===h),c=CCS.find(x=>cslug(x)===h),v=/^(.+)--vs--(.+)$/.exec(h);
+  if(v){const a=F.find(x=>x.id===v[1]),b=F.find(x=>x.id===v[2]);if(a&&b&&!(cmp&&cmp[0]===a&&cmp[1]===b))openCompare(a,b,{hash:false})}
+  else if(f){if(f!==cur)select(f,{hash:false})}
+  else if(c){if(c!==ctry||cur)pickCountry(c,{hash:false,fly:c!==ctry})}
+  else if(h==='ex-prospects'){setEx(true);if(cur||cmp)close({hash:false})}
+  else if(!h&&exMode){setEx(false)}
+  else if(h==='top-potential'||h==='watchlist'){if(!watch){watch=true;renderWatch();onFilterChange()}if(cur||cmp)close({hash:false})}
+  else{if(ctry)ctry=null,filter();if(cur||cmp)close({hash:false});else renderList()}
+});
+
+// Once the country outlines are loaded, re-spread each group of pins that share a spot: a tighter spiral (about
+// 30 km a step), skipping any spot outside the prospect's own country or too close to a pin already placed, so a
+// pin never lands across a border (Tbilisi's four prospects used to spill into Russia and Armenia).
+// This holds for every country: a pin is only ever moved to a spot inside its own country's outline. If no free spot
+// inside is found (a small country, or one whose outline isn't in the map data), the pin stays at its true spot and
+// overlaps the others: better stacked than in the wrong country.
+function fitFans(){
+  if(!CF.length)return;
+  const poly=cc=>{const c=CF.find(x=>x.cc===cc);return c&&c.geometry.coordinates},
+    inC=(ps,la,ln)=>ps.some(p=>inPoly(p,ln,la)||inPoly(p,ln+360,la));
+  let moved=false;
+  groups.forEach(g=>{if(g.length<2)return;const c=g[0],k0=Math.cos(c.lat*Math.PI/180),used=[[c.lat,c.lng]];let k=0;
+    g.slice(1).forEach(f=>{const ps=poly(f.cc);let la=f.lat,ln=f.lng;
+      if(ps)for(let n=0;n<120;n++){k++;const r=.3*Math.sqrt(k),t=k*2.39996,a=c.lat+r*Math.sin(t),b=c.lng+r*Math.cos(t)/k0;
+        if(!inC(ps,a,b)||used.some(([x,y])=>Math.hypot(x-a,(y-b)*k0)<.28))continue;
+        used.push([a,b]);la=a;ln=b;break}
+      if(f.plat!==la||f.plng!==ln){f.plat=f.bplat=la;f.plng=f.bplng=ln;moved=true}})});
+  if(moved)placePins();
+}
+// Name plates. Each frame, every plate on show (all of them when zoomed in close, otherwise the selected or hovered
+// prospect's) is placed greedily in screen space: the selected and hovered first, then top potential, then the rest,
+// dimmed ones last. Each goes directly underneath if that is free, else to the free spot (overlapping no plate and no
+// other prospect's dot) that keeps its leader line shortest; a second pass then pulls plates closer where room opened.
+// A black leader line runs from the dot's edge to the plate. A plate with no free spot within reach is hidden.
+// Candidate spots for a plate of a given size, relative to its dot: every 15° around the dot, 0–150 px out (sliding
+// along the dot as the angle turns), sorted by leader-line length. C.under is the spot straight underneath.
+const CAND=new Map();
+function cands(w,h,R){const k=w+'|'+h+'|'+R;let C=CAND.get(k);if(C)return C;C=[];
+  for(let s=0;s<=150;s+=5)for(let d=0;d<360;d+=15){const a=(90+d)*Math.PI/180,ux=Math.cos(a),uy=Math.sin(a),
+    sx=Math.abs(ux)<.1?0:Math.sign(ux),sy=Math.abs(uy)<.1?0:Math.sign(uy),x0=ux*(R+s)+sx*w/2-w/2,y0=uy*(R+s)+sy*h/2-h/2,
+    c=[x0,y0,Math.hypot(Math.max(x0,Math.min(0,x0+w)),Math.max(y0,Math.min(0,y0+h)))+Math.min(d,360-d)*.01];
+    if(!s&&!d)C.under=c;if(!d&&s<=40)(C.down||(C.down=[])).push(c);C.push(c)}
+  C.sort((a,b)=>a[2]-b[2]);CAND.set(k,C);return C}
+let labOn=false,labFont=0;
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{labFont++});
+function layoutLabels(close){
+  const near=root.classList.contains('near'),W=innerWidth,H=innerHeight,vis=[];
+  // read phase: where each visible dot is on screen, and the size of any plate not yet measured
+  for(const f of P){const el=f.el;if(el.classList.contains('away')||el.classList.contains('gone'))continue;
+    const r=el.getBoundingClientRect();if(!r.width)continue;const x=r.left+r.width/2,y=r.top+r.height/2;
+    if(x<-300||y<-300||x>W+300||y>H+300)continue;
+    const sel=el.classList.contains('sel'),hov=el.matches(':hover');
+    vis.push({f,x,y,rad:(sel?20:near?14:7)+1,show:close||sel||hov,pri:sel?0:hov&&!close?1:el.classList.contains('dim')?3:2});}
+  const shown=vis.filter(v=>v.show);
+  if(!shown.length){if(labOn){P.forEach(f=>f.el.classList.remove('lbl','nolab'));labOn=false}return}
+  labOn=true;
+  for(const v of shown){const f=v.f;f.lab=f.lab||f.el.querySelector('.lab');f.ln=f.ln||f.el.querySelector('.ln');
+    if(!f.lw||f.lwv!==labFont){f.lw=f.lab.offsetWidth;f.lh=f.lab.offsetHeight;f.lwv=labFont}}
+  shown.sort((a,b)=>a.pri-b.pri||(b.f.top?1:0)-(a.f.top?1:0));
+  // place, without touching the page. Underneath the dot wins whenever it is free; next, straight below it a little
+  // further down (up to 40 px) with a short upright line; otherwise the free spot with the shortest leader line at an
+  // angle. A plate keeps its last spot while that is still free and no worse in kind and within 6 px of the new one,
+  // so neighbouring plates don't swap back and forth every frame.
+  const boxes=[],out=[];
+  const place=(v,skip)=>{const f=v.f,w=f.lw,h=f.lh,C=cands(w,h,v.rad+2);
+    // p: the gap a spot needs. A new spot needs 2 px clear of other plates; the plate's own last spot may keep it
+    // with a 1 px overlap, so sub-pixel jitter in the dots' screen positions can't flip a plate back and forth.
+    const ok=(c,p=2)=>{const b=[v.x+c[0],v.y+c[1],v.x+c[0]+w,v.y+c[1]+h],q=p-1;
+      for(const o of boxes)if(o!==skip&&b[0]-p<o[2]&&o[0]<b[2]+p&&b[1]-p<o[3]&&o[1]<b[3]+p)return null;
+      for(const o of v.loc)if(o.x+o.rad>b[0]-q&&o.x-o.rad<b[2]+q&&o.y+o.rad>b[1]-q&&o.y-o.rad<b[3]+q)return null;
+      return b};
+    const tier=c=>c===C.under?0:C.down.includes(c)?1:2;
+    let b=ok(C.under),bc=b?C.under:null;
+    if(!bc)for(const c of C.down)if(b=ok(c)){bc=c;break}
+    if(!bc)for(const c of C)if(b=ok(c)){bc=c;break}
+    // keep the last spot while it is (loosely) free, unless a clearly better one is free: a better kind of spot
+    // (under, then straight below, then at an angle) or the same kind with a leader line over 6 px shorter
+    const pv=f.lc&&C.includes(f.lc)?f.lc:null,pb=pv&&ok(pv,-1);
+    if(pb&&(!bc||!(tier(bc)<tier(pv)||bc[2]<pv[2]-6)))return pb;
+    if(!bc)return null;
+    f.lc=bc;return b};
+  for(const v of shown){if(!v.f.lw){out.push([v,null]);continue}
+    v.loc=vis.filter(o=>o!==v&&Math.abs(o.x-v.x)<v.f.lw+200&&Math.abs(o.y-v.y)<v.f.lh+200);
+    const b=place(v,null);if(b)boxes.push(b);out.push([v,b])}
+  // second pass: with every plate placed, each may move to a closer free spot that later plates left open
+  for(const e of out){const b=e[1];if(!b)continue;const nb=place(e[0],b);if(nb){boxes[boxes.indexOf(b)]=nb;e[1]=nb}}
+  // write phase
+  const on=new Set();
+  for(const[v,b]of out){const f=v.f,el=f.el;on.add(f);
+    if(!b){el.classList.remove('lbl');el.classList.add('nolab');continue}
+    el.classList.remove('nolab');el.classList.add('lbl');
+    const ls=f.lab.style;ls.transform='none';ls.left=(20+b[0]-v.x)+'px';ls.top=(20+b[1]-v.y)+'px';
+    // leader line: from the dot's edge to the nearest point of the plate
+    const px=Math.max(b[0],Math.min(v.x,b[2]))-v.x,py=Math.max(b[1],Math.min(v.y,b[3]))-v.y,L=Math.hypot(px,py),r0=v.rad-1;
+    const ns=f.ln.style;if(L<=r0+1){ns.width='0px';continue}
+    const ux=px/L,uy=py/L;ns.width=(L-r0)+'px';ns.transform=`translate(${ux*r0}px,${uy*r0-.75}px) rotate(${Math.atan2(py,px)}rad)`;
+  }
+  for(const f of P)if(!on.has(f)&&f.el.classList.contains('lbl')||!on.has(f)&&f.el.classList.contains('nolab'))f.el.classList.remove('lbl','nolab');
+}
+function freeCentre(){
+  const W=innerWidth,H=innerHeight,r=card.getBoundingClientRect();
+  return W>600?{x:(r.right+W)/2,y:H/2,ox:-r.right/2,oy:0}:{x:W/2,y:r.top/2,ox:0,oy:(H-r.top)/2};
+}
+function drawSky(){
+  const W=innerWidth,H=innerHeight,dpr=Math.min(2,devicePixelRatio||1),c=freeCentre();
+  sky.width=W*dpr;sky.height=H*dpr;
+  const g=sky.getContext('2d');g.scale(dpr,dpr);
+  const gr=g.createRadialGradient(c.x,c.y,0,c.x,c.y,Math.max(W,H)*.75);
+  gr.addColorStop(0,'#0d1a2e');gr.addColorStop(.5,'#070c16');gr.addColorStop(1,'#030409');
+  g.fillStyle=gr;g.fillRect(0,0,W,H);
+  let s=7;const rnd=()=>(s=s*16807%2147483647)/2147483647;
+  const n=Math.round(W*H/2200);
+  for(let i=0;i<n;i++){const z=rnd();g.globalAlpha=.15+z**2*.85;g.fillStyle=z>.93?'#cfe3ff':'#fff';const sz=z>.97?1.8:z>.8?1.2:.8;g.fillRect(rnd()*W,rnd()*H,sz,sz)}
+  g.globalAlpha=1;
+}
+function rewind(geom){
+  const polys=geom.type==='MultiPolygon'?geom.coordinates:[geom.coordinates];
+  for(const p of polys)if(d3.geoArea({type:'Polygon',coordinates:p})>2*Math.PI)p.forEach(r=>r.reverse());
+  return geom;
+}
+// Country names lettered onto the texture like an atlas, so they sit under the pins and turn with the globe.
+// Each name goes at the roomiest point inside the country's largest landmass, sized by area and fitted to the
+// country's width there. Names are widened by 1/cos(latitude) so they keep their shape on the sphere.
+// Prospect countries are placed first; a name that would overlap one already placed shrinks, and is left out
+// only if it still cannot fit.
+const SKIP=new Set(['Northern Cyprus','Somaliland','French Southern and Antarctic Lands','Antarctica']);
+const RENAME={'United States of America':'United States','Republic of Serbia':'Serbia','United Republic of Tanzania':'Tanzania',
+  'Macedonia':'North Macedonia','Swaziland':'Eswatini','Democratic Republic of the Congo':'DR Congo','Republic of the Congo':'Congo',
+  'The Bahamas':'Bahamas','Guinea Bissau':'Guinea-Bissau','East Timor':'Timor-Leste','United Arab Emirates':'UAE',
+  'Central African Republic':'Central African Rep.','Bosnia and Herzegovina':'Bosnia & Herz.','Trinidad and Tobago':'Trinidad & Tobago'};
+const ALIAS={'United States of America':'USA','United Kingdom':'UK'};
+function inRing(r,x,y){let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const[a,b]=r[i],[p,q]=r[j];if((b>y)!==(q>y)&&x<(p-a)*(y-b)/(q-b)+a)c=!c}return c}
+function inPoly(poly,x,y){let c=false;for(const r of poly)if(inRing(r,x,y))c=!c;return c}
+function edgeDist(poly,x,y,k){let m=1e9;for(const r of poly)for(let i=0,j=r.length-1;i<r.length;j=i++){
+  const ax=r[j][0]*k,ay=r[j][1],bx=r[i][0]*k,by=r[i][1],px=x*k,dx=bx-ax,dy=by-ay,L=dx*dx+dy*dy;
+  let t=L?((px-ax)*dx+(y-ay)*dy)/L:0;t=t<0?0:t>1?1:t;const ex=ax+t*dx-px,ey=ay+t*dy-y,d=ex*ex+ey*ey;if(d<m)m=d}return Math.sqrt(m)}
+// Roomiest inside point of a polygon (a coarse pole of inaccessibility), then the width of the country along that row.
+function labelSpot(poly){
+  let x0=180,x1=-180,y0=90,y1=-90;for(const[x,y]of poly[0]){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  const k=Math.cos((y0+y1)/2*Math.PI/180);let best=null,bd=-1;
+  const scan=(ax,bx,ay,by,N)=>{for(let i=0;i<N;i++)for(let j=0;j<N;j++){const x=ax+(i+.5)/N*(bx-ax),y=ay+(j+.5)/N*(by-ay);
+    if(!inPoly(poly,x,y))continue;const d=edgeDist(poly,x,y,k);if(d>bd){bd=d;best=[x,y]}}};
+  scan(x0,x1,y0,y1,18);if(!best)return null;
+  const cx=(x1-x0)/18,cy=(y1-y0)/18;scan(best[0]-cx,best[0]+cx,best[1]-cy,best[1]+cy,8);
+  const[x,y]=best,xs=[];for(const r of poly)for(let i=0,j=r.length-1;i<r.length;j=i++){const[a,b]=r[i],[p,q]=r[j];if((b>y)!==(q>y))xs.push((p-a)*(y-b)/(q-b)+a)}
+  xs.sort((a,b)=>a-b);let l=x-.01,rr=x+.01;for(let i=0;i+1<xs.length;i+=2)if(xs[i]<=x&&x<=xs[i+1]){l=xs[i];rr=xs[i+1]}
+  return{lng:x,lat:y,room:bd,l,r:rr};
+}
+function paintLabels(g,W,H,topo,obj){
+  // Outline winding varies in this map data, so take whichever side of each ring is smaller as its area.
+  const area=o=>{const a=d3.geoArea(o);return Math.min(a,4*Math.PI-a)};
+  const D=W/360,X=l=>(l+180)/360*W,Y=l=>(90-l)/180*H,has=new Set(FIGHTERS.map(f=>f.cc)),out=[],placed=[];
+  const feats=topojson.feature(topo,obj).features.filter(f=>f.properties&&!SKIP.has(f.properties.name)).map(f=>{
+    const n=f.properties.name,polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;
+    let big=polys[0],ba=-1,tot=0;for(const p of polys){const a=area({type:'Polygon',coordinates:p});tot+=a;if(a>ba){ba=a;big=p}}
+    return{n,label:(RENAME[n]||n).toUpperCase(),pro:has.has(n)||has.has(ALIAS[n]),area:tot,big}});
+  feats.sort((a,b)=>(b.pro-a.pro)||(b.area-a.area));
+  const font=s=>`500 ${s}px Oswald,"Arial Narrow",sans-serif`,SP=.1,
+    OFFS=[[0,0],[0,-.75],[0,.75],[-.45,0],[.45,0],[-.45,-.75],[.45,-.75],[-.45,.75],[.45,.75],[0,-1.5],[0,1.5],[-.9,0],[.9,0],[-.9,-1.5],[.9,-1.5],[-.9,1.5],[.9,1.5]];
+  const measure=(t,s)=>{g.font=font(s);let w=0;for(const ch of t)w+=g.measureText(ch).width+s*SP;return w-s*SP};
+  const hit=b=>placed.some(o=>b[0]<o[2]&&o[0]<b[2]&&b[1]<o[3]&&o[1]<b[3]);
+  g.save();g.textBaseline='middle';
+  for(const f of feats){
+    const s0=labelSpot(f.big);if(!s0){out.push(f.n);continue}
+    const k=Math.max(Math.cos(s0.lat*Math.PI/180),.3),sx=1/k,run=(s0.r-s0.l)*k*D;
+    let size=Math.min(44,Math.max(8,5+58*Math.pow(f.area,.4)),Math.max(8,s0.room*D*2.4));
+    const w0=measure(f.label,size);if(w0>run)size=Math.max(8,size*run/w0);
+    const lng=measure(f.label,size)<run*.9?(s0.l+s0.r)/2:s0.lng,cx=X(lng),cy=Y(s0.lat);
+    // Try the spot itself, then nudged above, below or to either side (small coastal countries can spill onto the sea).
+    let box=null;
+    for(let s=size;s>=6.5&&!box;s*=.88)for(const[dx,dy]of OFFS){const tw=measure(f.label,s)*sx,x=cx+dx*tw,y=cy+dy*s,ph=s*.22,pw=s*.3*sx,
+      b=[x-tw/2-pw,y-s/2-ph,x+tw/2+pw,y+s/2+ph];if(!hit(b)){box=b;box.s=s;box.x=x;box.y=y;box.tw=tw;break}}
+    if(!box){out.push(f.n);continue}
+    placed.push(box);
+    const s=box.s;g.font=font(s);g.shadowColor='rgba(3,14,26,.6)';g.shadowBlur=Math.max(2,s*.22);g.fillStyle='rgba(238,245,250,.5)';
+    for(const off of[0,-W,W]){const x0=box.x-box.tw/2+off;if(x0>W||x0+box.tw<0)continue;
+      g.save();g.translate(x0,box.y);g.scale(sx,1);let x=0;for(const ch of f.label){g.fillText(ch,x,0);x+=g.measureText(ch).width+s*SP}g.restore()}
+  }
+  g.restore();return out;
+}
+// Paints a satellite-style Earth texture on a canvas from country outlines, so no image files are needed.
+function paintEarth(){
+  const W=4096,H=2048,c=document.createElement('canvas');c.width=W;c.height=H;
+  const g=c.getContext('2d');
+  const sea=g.createLinearGradient(0,0,0,H);
+  sea.addColorStop(0,'#0b2440');sea.addColorStop(.5,'#0f3b66');sea.addColorStop(1,'#0b2440');
+  g.fillStyle=sea;g.fillRect(0,0,W,H);
+  const topo=window.Datamap&&Datamap.prototype.worldTopo;
+  if(!(window.d3&&window.topojson&&topo&&topo.objects))return c;
+  const obj=topo.objects.world||Object.values(topo.objects)[0];
+  const P=d3.geoEquirectangular().scale(W/(2*Math.PI)).translate([W/2,H/2]).precision(.2);
+  const path=d3.geoPath(P,g);
+  const land=rewind(topojson.merge(topo,obj.geometries));
+  const borders=topojson.mesh(topo,obj,(a,b)=>a!==b);
+  const X=l=>(l+180)/360*W,Y=l=>(90-l)/180*H,D=W/360;
+  g.save();g.shadowColor='rgba(70,170,220,.65)';g.shadowBlur=40;g.fillStyle='#1b5d86';g.beginPath();path(land);g.fill();g.restore();
+  g.save();g.beginPath();path(land);g.clip();
+  // Land is plain gray: colour on the globe means prospects (the shading on top); only Antarctica stays white.
+  g.fillStyle='#626870';g.fillRect(0,0,W,H);
+  const so=g.createLinearGradient(0,Y(-58),0,H);so.addColorStop(0,'rgba(236,242,247,0)');so.addColorStop(.2,'rgba(236,242,247,.95)');so.addColorStop(1,'rgba(246,249,251,1)');
+  g.fillStyle=so;g.fillRect(0,Y(-58),W,H-Y(-58));
+  let s=3;const rnd=()=>(s=s*16807%2147483647)/2147483647;
+  g.fillStyle='rgba(0,0,0,.07)';for(let i=0;i<30000;i++)g.fillRect(rnd()*W,rnd()*H,2+rnd()*4,2+rnd()*4);
+  g.fillStyle='rgba(255,255,255,.05)';for(let i=0;i<20000;i++)g.fillRect(rnd()*W,rnd()*H,2+rnd()*3,2+rnd()*3);
+  g.restore();
+  g.strokeStyle='rgba(255,255,255,.2)';g.lineWidth=1.3;g.beginPath();path(borders);g.stroke();
+  g.strokeStyle='rgba(185,228,255,.35)';g.lineWidth=1.2;g.beginPath();path(land);g.stroke();
+  try{c.unlabelled=paintLabels(g,W,H,topo,obj)}catch(e){console.warn('Country names could not be drawn',e)}
+  return c;
+}
+function fit(){
+  drawSky();
+  if(!world)return;
+  const W=innerWidth,H=innerHeight,c=freeCentre();
+  world.width(W).height(H);
+  if(world.globeOffset)world.globeOffset([-c.ox,-c.oy]);
+}
+function initGlobe(){
+  if(typeof Globe!=='function'){load.textContent='The 3D globe could not load. Check your connection and reload; the prospect list still works.';return}
+  try{
+    try{world=new Globe(gEl,{animateIn:!RM})}catch(e){world=Globe({animateIn:!RM})(gEl)}
+    world.backgroundColor('rgba(0,0,0,0)')
+      .showAtmosphere(true).atmosphereColor('#7cc8ff').atmosphereAltitude(.19)
+      .showGraticules(false)
+      .htmlElementsData(P).htmlLat('plat').htmlLng('plng').htmlAltitude(.004).htmlElement(f=>f.el)
+      .onGlobeReady(()=>{load.hidden=true})
+      .polygonSideColor(()=>'rgba(0,0,0,0)').polygonsTransitionDuration(0).polygonCapCurvatureResolution(1.5)
+      .polygonLabel(d=>`<b>${esc(d.name)}</b><br>${pl(cnt[d.cc]||0,'prospect')}`)
+      .onPolygonHover(d=>{hov=d||null;gEl.style.cursor=d?'pointer':'';shade()})
+      .onPolygonClick((d,ev,c)=>{if(placing){if(c)setPin(c.lat,c.lng,d&&d.cc);return}if(d&&!pinDown)pickCountry(d.cc)})
+      .onGlobeClick(c=>{if(placing&&c)setPin(c.lat,c.lng)})
+      .arcStartLat(d=>d.a.plat).arcStartLng(d=>d.a.plng).arcEndLat(d=>d.b.plat).arcEndLng(d=>d.b.plng)
+      .arcColor(d=>[d.a.c,d.b.c]).arcStroke(1.1).arcAltitudeAutoScale(.4).arcsTransitionDuration(0)
+      .arcDashLength(.85).arcDashGap(.15).arcDashAnimateTime(RM?0:3500)
+      .pointOfView(HOME);
+    if(world.htmlTransitionDuration)world.htmlTransitionDuration(0);
+    world.renderer().setPixelRatio(Math.min(2,devicePixelRatio||1));
+    // Zoomed far out, the camera's default near plane (0.1) leaves too little depth precision to keep the country
+    // shading in front of the globe, and the two flicker. Nothing is ever closer than ~20 units, so start depth at 10.
+    {const cam=world.camera();cam.near=10;cam.updateProjectionMatrix()}
+    // Wait (briefly) for the label font, so the names are not drawn in a fallback face.
+    const tex=()=>world.globeImageUrl(paintEarth().toDataURL('image/jpeg',.9));
+    (document.fonts&&document.fonts.load?Promise.race([document.fonts.load('500 40px Oswald'),new Promise(r=>setTimeout(r,2500))]):Promise.resolve()).then(tex,tex);
+    const ctl=world.controls(),R=world.getGlobeRadius();
+    ctl.autoRotate=!RM;ctl.autoRotateSpeed=.45;ctl.minDistance=R*1.22;ctl.maxDistance=R*6;
+    ctl.addEventListener('start',()=>{ctl.autoRotate=false;stopTour()});
+    fit();
+    P.forEach(f=>{const p=world.getCoords(f.plat,f.plng,.004);f.p=[p.x,p.y,p.z];f.r2=p.x*p.x+p.y*p.y+p.z*p.z});
+    // Plates are laid out again only when something they depend on changes (the camera, the window, which pins are
+    // on show, dimmed or selected, or the one under the mouse when plates show on hover), and for a few frames after,
+    // while the pins catch up. With the globe still, plates stay put: nothing can set them shaking.
+    let lastSig='',settle=0;
+    const tick=()=>{
+      const c=world.camera().position;
+      for(const f of P)f.el.classList.toggle('away',c.x*f.p[0]+c.y*f.p[1]+c.z*f.p[2]<f.r2*1.03);
+      const alt=c.length()/R-1;root.classList.toggle('near',alt<1);root.classList.toggle('close',alt<.45);
+      const close=alt<.45;let sig=close+'|'+c.x.toFixed(2)+','+c.y.toFixed(2)+','+c.z.toFixed(2)+'|'+innerWidth+'x'+innerHeight+'|'+labFont+'|';
+      for(const f of P){const l=f.el.classList;sig+=(l.contains('away')?1:0)+(l.contains('gone')?2:0)+(l.contains('dim')?4:0)+(l.contains('sel')?8:0)+(!close&&f.el.matches(':hover')?16:0)+','}
+      if(sig!==lastSig){lastSig=sig;settle=4}
+      if(settle>0){settle--;layoutLabels(close)}
+      requestAnimationFrame(tick);
+    };
+    tick();
+    setTimeout(()=>{load.hidden=true},2500);
+    try{CF=buildCountries();fitFans()}catch(e){console.warn('Country shading could not be drawn',e)}
+    if(CF.length){$('#lg').innerHTML=BK.map((b,i)=>`<span><i style="--s:${rgba([1,2,5,10][i],1)}"></i>${b}</span>`).join('');$('#legend').hidden=false;shade()}
+    if(cur)select(cur,{hash:false});else if(cmp){setArc();flyPair(cmp[0],cmp[1])}else if(ctry)flyTo(ctry);
+  }catch(err){
+    console.error(err);
+    load.hidden=false;load.textContent='The 3D globe could not start in this browser; the prospect list still works.';
+  }
+}
+
+// ---- Edit mode ----
+// The owner, and anyone the owner gives Contributor access under Share, see "Edit this profile" on each profile.
+// An edit is saved in the page's database as edits/<prospect id>: {v: {field: value}, by: <user id>, when: <ISO time>},
+// holding only the fields that differ from fighters.js (an empty value removes the field). Signed-in viewers see
+// edits at once; the weekly refresh folds them into fighters.js, so everyone else sees them after its next publish.
+const EF=['pro','am','streak','stn','age','promo','place','cc','at','lat','lng','tags','notes','ex'];
+const clone=x=>x===undefined?undefined:JSON.parse(JSON.stringify(x));
+F.forEach(f=>{f.base={};EF.forEach(k=>{if(k in f)f.base[k]=clone(f[k])});f.bplat=f.plat;f.bplng=f.plng});
+let db=null,usr=null,canEditPg=false,EDITS={},editing=null,placing=false,pinPrev=null;
+const dayOf=iso=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})};
+function derive(f){
+  f.has=typeof f.lat==='number';
+  if(f.el)setFlag(f);
+  f.hay=norm([f.n,f.nick,f.wl,f.place,f.cc,f.promo,'edition '+f.ed,f.top?'top potential watchlist':'',...(f.tags||[]).map(t=>t[0])].join(' '));
+  const r=(f.pro||f.am||'').split('-').map(Number);f.unb=r.length>1&&r[1]===0;
+  const a=/early\s*20s/i.test(f.age||'')?22:parseInt(f.age,10);f.agen=isNaN(a)?null:a;
+  f.proms=f.promo?[...new Set(f.promo.split(/,\s*/).map(p=>/IMMAF/i.test(p)?'IMMAF':GEN.test(p)?'Regional shows':p.trim()))]:['Not given'];
+}
+function placePins(){
+  if(!world)return;world.htmlElementsData([...P]);
+  P.forEach(f=>{const p=world.getCoords(f.plat,f.plng,.004);f.p=[p.x,p.y,p.z];f.r2=p.x*p.x+p.y*p.y+p.z*p.z});
+}
+function applyEdits({render=true}={}){
+  F.forEach(f=>{
+    EF.forEach(k=>{if(k in f.base)f[k]=clone(f.base[k]);else delete f[k]});
+    f.plat=f.bplat;f.plng=f.bplng;f.ov=null;
+    const e=EDITS[f.id];
+    if(e&&e.v&&typeof e.v==='object'){
+      for(const k of EF)if(k in e.v){const x=e.v[k];if(x===''||x==null||(Array.isArray(x)&&!x.length))delete f[k];else f[k]=clone(x)}
+      if(('lat' in e.v||'lng' in e.v)&&typeof f.lat==='number'&&typeof f.lng==='number'){f.plat=f.lat;f.plng=f.lng}
+      f.ov=e;
+    }
+    derive(f);
+  });
+  if(cur&&!!cur.ex!==exMode)exMode=!!cur.ex;   // an edit that moves the open prospect in or out of ex-prospects follows it
+  renderSub();placePins();filter();
+  if(!render||editing)return;
+  if(cmp)renderCompare();else if(cur)renderProfile(cur);else renderList();
+}
+const editBits=f=>{
+  let h='';
+  if(f.ov)h+=`<p class="chk" id="edl">Edited on the globe${f.ov.when?', '+esc(dayOf(f.ov.when)):''}.</p>`;
+  else if(f.edit)h+=`<p class="chk">Edited on the globe (${esc(listOf(f.edit.f||[]))}), ${esc(f.edit.when||'')}.</p>`;
+  if(f.ov&&f.ov.by&&usr&&usr.profiles)usr.profiles([f.ov.by]).then(ps=>{const nm=ps&&ps[f.ov.by]&&ps[f.ov.by].name,el=$('#edl');
+    if(nm&&el&&cur===f)el.textContent=`Edited on the globe by ${nm}${f.ov.when?', '+dayOf(f.ov.when):''}.`}).catch(()=>{});
+  if(canEditPg)h+=`<button class="btn cmpb" id="edgo">Edit this profile</button>`;
+  return h;
+};
+function renderEdit(f){
+  if(!f||!db)return;
+  editing=f;stopPlacing();
+  const sv=f.streak==='L'?'lost':f.streak==='D'?'drew':(/^(\d+)W$/.exec(f.streak||'')||[])[1]||'';
+  const fld=(id,label,val,hint='',type='text',extra='')=>`<label class="ef"><span>${label}</span><input id="${id}" type="${type}" value="${esc(val??'')}" ${extra}>${hint?`<small>${hint}</small>`:''}</label>`;
+  const ats=Object.entries(AT);
+  body.innerHTML=`<article class="pf ed" style="--c:${f.c}">
+<div class="pf-top"><button class="btn link" id="edx">‹ Cancel</button><span>Editing</span></div>
+<h2>${esc(f.n)}</h2>
+<p class="chk">Saved changes go live at once for anyone signed in; everyone else sees them after the weekly update.</p>
+<div class="eg">${fld('e_pro','Pro record',f.pro,'Like 5-0 or 13-4-1')}${fld('e_am','Amateur record',f.am,'Empty if none')}
+${fld('e_st','Win streak',sv,'Wins in a row, “lost” or “drew”')}${fld('e_age','Age',f.age)}</div>
+${fld('e_pr','Promotion',f.promo,'Separate several with commas')}
+<h3>Location</h3>
+${fld('e_pl','Place',f.place,'City and region as the profile shows them; extra detail goes in brackets')}
+<div class="eg">${fld('e_cc','Country',f.cc,'','text','list="ccl"')}<label class="ef"><span>Pin is at</span><select id="e_at">${ats.map(([k,v])=>`<option value="${k}"${k===f.at?' selected':''}>${esc(v.split(/[;:]/)[0])}</option>`).join('')}</select></label>
+${fld('e_lat','Latitude',f.lat,'','number','step="0.01" min="-90" max="90"')}${fld('e_lng','Longitude',f.lng,'','number','step="0.01" min="-180" max="180"')}</div>
+<datalist id="ccl">${CCS.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
+<button class="btn" id="e_tap" type="button" aria-pressed="false">Tap the globe to place the pin</button>
+<label class="ef" style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="e_ex" style="width:auto;min-height:0"${f.ex?' checked':''}><span>Ex-prospect: take off the main globe and show only under Ex-prospects</span></label>
+<h3>Status tags</h3>
+<label class="ef"><textarea id="e_tags" rows="3" aria-label="Status tags">${esc((f.tags||[]).map(t=>t[0]+': '+t[1]).join('\n'))}</textarea><small>One per line: the tag, a colon, then the detail, like “Fight booked: Next fight: LFA 250, 20 Feb 2027”</small></label>
+<h3>Scouting notes</h3>
+<label class="ef"><textarea id="e_notes" rows="5" aria-label="Scouting notes">${esc((f.notes||[]).join('\n'))}</textarea><small>One note per line</small></label>
+<p class="eerr" id="e_err" role="alert" hidden></p>
+<div class="pnav"><button class="btn" id="edx2">Cancel</button><button class="btn pri" id="e_save">Save</button></div>
+${f.ov?'<button class="btn link" id="e_undo">Undo the page edits to this profile</button>':''}
+</article>`;
+  body.scrollTop=0;
+}
+function startPlacing(){placing=true;const b=$('#e_tap');if(b){b.setAttribute('aria-pressed','true');b.textContent='Now tap a spot on the globe (Esc to stop)'}
+  if(world)world.controls().autoRotate=false}
+function stopPlacing(){placing=false;const b=$('#e_tap');if(b){b.setAttribute('aria-pressed','false');b.textContent='Tap the globe to place the pin'}}
+function setPin(lat,lng,cc){
+  const f=editing;if(!f)return;
+  $('#e_lat').value=(Math.round(lat*100)/100).toFixed(2);$('#e_lng').value=(Math.round(lng*100)/100).toFixed(2);
+  if(cc&&$('#e_cc'))$('#e_cc').value=cc;
+  stopPlacing();
+  if(f.has){f.plat=lat;f.plng=lng;placePins()}   // preview; Cancel puts it back
+}
+async function saveEdit(f){
+  if(!f||!db)return;
+  const g=id=>$('#'+id).value.trim(),err=m=>{const e=$('#e_err');e.textContent=m;e.hidden=false;e.scrollIntoView({block:'nearest'})};
+  const R=/^~?\d+-\d+(-\d+)?$/,v={pro:g('e_pro'),am:g('e_am'),age:g('e_age'),promo:g('e_pr'),place:g('e_pl'),cc:g('e_cc'),at:$('#e_at').value};
+  for(const k of ['pro','am'])if(v[k]&&!R.test(v[k]))return err(`The ${k==='pro'?'pro':'amateur'} record should look like 5-0 or 13-4-1.`);
+  const s=g('e_st').toLowerCase();
+  v.streak=!s?'':/^los[st]$/.test(s)?'L':/^(drew|draw)$/.test(s)?'D':/^\d+$/.test(s)?(+s?(+s)+'W':''):null;
+  if(v.streak===null)return err('The win streak should be a number, “lost” or “drew”.');
+  const la=parseFloat(g('e_lat')),ln=parseFloat(g('e_lng'));
+  if(!(la>=-90&&la<=90&&ln>=-180&&ln<=180))return err('The pin needs a latitude from -90 to 90 and a longitude from -180 to 180.');
+  v.lat=Math.round(la*100)/100;v.lng=Math.round(ln*100)/100;
+  if(!v.place)return err('Place can’t be empty.');
+  v.tags=$('#e_tags').value.split('\n').map(x=>x.trim()).filter(Boolean).map(x=>{const i=x.indexOf(':');return i>0?[x.slice(0,i).trim(),x.slice(i+1).trim()]:[x,x]});
+  v.ex=$('#e_ex').checked?(f.base.ex||new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})):'';
+  v.notes=$('#e_notes').value.split('\n').map(x=>x.trim()).filter(Boolean);
+  if(/tapology/i.test(JSON.stringify(v)))return err('The globe doesn’t name Tapology as a source. Please reword that part.');
+  const out={};
+  for(const k of Object.keys(v)){const bv=f.base[k]??(Array.isArray(v[k])?[]:'');if(JSON.stringify(bv)!==JSON.stringify(v[k]))out[k]=v[k]}
+  if('streak' in out)out.stn='';
+  const btn=$('#e_save');btn.disabled=true;btn.textContent='Saving…';
+  try{
+    const ref=db.doc('edits/'+f.id);
+    if(Object.keys(out).length){const e={v:out,by:await usr.id(),when:new Date().toISOString()};await ref.set(e);EDITS[f.id]=e}
+    else{await ref.delete();delete EDITS[f.id]}
+    editing=null;stopPlacing();applyEdits();
+  }catch(e){btn.disabled=false;btn.textContent='Save';err('That didn’t save'+(e&&e.message?` (${e.message})`:'')+'. Try again.')}
+}
+async function undoEdit(f){
+  if(!f||!db)return;
+  const b=$('#e_undo');b.disabled=true;
+  try{await db.doc('edits/'+f.id).delete();delete EDITS[f.id];editing=null;stopPlacing();applyEdits()}
+  catch(e){b.disabled=false;const el=$('#e_err');el.textContent='That didn’t undo. Try again.';el.hidden=false}
+}
+// ---- What's changed ----
+// Editors get a one-time pop-up listing what other editors changed since their last visit: CHANGELOG entries in
+// fighters.js, plus profile edits saved with the edit form. The last visit is kept per editor in the page's data
+// (seen/<id>), or in this browser if that can't be saved.
+let gotSnap;const firstSnap=new Promise(r=>gotSnap=r);
+function showNews(groups){
+  const d=document.createElement('div');d.className='news';d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');d.setAttribute('aria-labelledby','newsT');
+  d.innerHTML=`<div class="newsc"><h2 id="newsT">What’s changed since your last visit</h2>${groups.map(g=>`<p class="newsby">${esc(g.who)}${g.when?' · '+esc(dayOf(g.when)):''}</p><ul>${g.items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`).join('')}<button class="btn pri" id="newsok">Got it</button></div>`;
+  document.body.appendChild(d);
+  const ok=d.querySelector('#newsok'),end=()=>{d.remove();removeEventListener('keydown',k,true)},k=e=>{if(e.key==='Escape'){e.stopPropagation();end()}};
+  ok.addEventListener('click',end);d.addEventListener('click',e=>{if(e.target===d)end()});addEventListener('keydown',k,true);ok.focus();
+}
+async function checkNews(){
+  const me=await usr.id();if(!me)return;
+  const key='globe-seen-'+me,now=new Date().toISOString();let seen='',ref=null;
+  try{ref=db.doc('seen/'+me);const s=await ref.get();const v=s&&(typeof s.data==='function'?s.data():s);seen=(v&&v.when)||''}catch(e){ref=null}
+  if(!seen)try{seen=localStorage.getItem(key)||''}catch(e){}
+  const newer=w=>w&&(!seen||w>seen),groups=[];
+  (window.CHANGELOG||[]).filter(c=>c.by!==me&&newer(c.when)&&c.items&&c.items.length).forEach(c=>groups.push({by:c.by,when:c.when,items:c.items.slice()}));
+  const ed={};Object.entries(EDITS).forEach(([id,e])=>{if(e&&e.by&&e.by!==me&&newer(e.when)){const f=F.find(x=>x.id===id);(ed[e.by]??=[]).push([f?f.n:id,e.when])}});
+  Object.entries(ed).forEach(([by,l])=>{const when=l.map(x=>x[1]).sort().pop(),names=l.map(x=>x[0]);
+    groups.push({by,when,items:[`Edited ${l.length===1?'the profile':l.length+' profiles'} on the globe: ${listOf(names)}`]})});
+  const save=()=>{try{localStorage.setItem(key,now)}catch(e){}if(ref)ref.set({when:now}).catch(()=>{})};
+  if(!groups.length){save();return}
+  groups.sort((a,b)=>b.when.localeCompare(a.when));
+  let names={};try{names=(await usr.profiles([...new Set(groups.map(g=>g.by))]))||{}}catch(e){}
+  groups.forEach(g=>g.who=(names[g.by]&&names[g.by].name)||'Another editor');
+  showNews(groups);save();
+}
+(async()=>{
+  if(!window.claude||typeof claude.use!=='function')return;
+  try{
+    [usr,db]=await Promise.all([claude.use('user'),claude.use('db')]);
+    if(!db)return;
+    db.collection('edits').onSnapshot(snap=>{
+      const m={};(snap.docs||[]).forEach(d=>{const id=d.id||(d.ref&&d.ref.id);if(id)m[id]=clone(d.data())});
+      EDITS=m;applyEdits();gotSnap();
+    },e=>console.warn('Page edits could not load',e));
+    if(usr){
+      const [own,adm,w]=await Promise.all([usr.isOwner(),usr.canEdit(),usr.can('data.write')]);
+      canEditPg=!!(own||adm||w===true);
+      if(canEditPg&&cur&&!editing&&!cmp)renderProfile(cur);
+      if(canEditPg){
+        Promise.race([firstSnap,new Promise(r=>setTimeout(r,3000))]).then(checkNews).catch(e=>console.warn('What’s changed could not load',e));
+      }
+    }
+  }catch(e){console.warn('Edit mode is unavailable',e)}
+})();
+
+if(location.hash==='#top-potential'||location.hash==='#watchlist')watch=true;
+if(location.hash==='#ex-prospects')exMode=true;
+renderSub();
+renderEds();renderWatch();renderChips();renderMore();filter();renderList();
+const h0=location.hash.slice(1),start=F.find(f=>f.id===h0),startC=CCS.find(x=>cslug(x)===h0),startV=/^(.+)--vs--(.+)$/.exec(h0);
+if(start)select(start,{fly:false,hash:false});else if(startC)pickCountry(startC,{fly:false,hash:false});
+else if(startV)openCompare(F.find(x=>x.id===startV[1]),F.find(x=>x.id===startV[2]),{fly:false,hash:false});
+drawSky();
+addEventListener('resize',fit);
+if(document.readyState==='complete')initGlobe();else addEventListener('load',initGlobe);
+}
+</script>
+</body>
+</html>
