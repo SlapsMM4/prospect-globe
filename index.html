@@ -603,7 +603,8 @@ function select(f,{fly=true,hash=true}={}){
   if(hash&&location.hash.slice(1)!==f.id)location.hash=f.id;
   if(fly&&world&&f.has){
     world.controls().autoRotate=false;
-    const a=Math.min(1.35,Math.max(.7,world.pointOfView().altitude));
+    // keep the viewer's zoom when they are already close in (1.35 or nearer); from further out, move in to 1.0
+    const a0=world.pointOfView().altitude,a=a0>1.35?1:a0;
     world.pointOfView({lat:f.plat,lng:f.plng,altitude:a},RM?0:1500);
   }
 }
