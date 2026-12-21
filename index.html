@@ -978,16 +978,20 @@ function paintLabels(g,W,H,topo,obj){
       b=[x-tw/2-pw,y-s/2-ph,x+tw/2+pw,y+s/2+ph];if(!hit(b)){box=b;box.s=s;box.x=x;box.y=y;box.tw=tw;break}}
     if(!box){out.push(f.n);continue}
     placed.push(box);
-    const s=box.s;g.font=font(s);g.shadowColor='rgba(3,14,26,.6)';g.shadowBlur=Math.max(2,s*.22);g.fillStyle='rgba(238,245,250,.5)';
+    const s=box.s;g.font=font(s);g.shadowColor='rgba(3,14,26,.6)';g.shadowBlur=Math.max(1,s*.22*(g.getTransform?g.getTransform().a:1));g.fillStyle='rgba(238,245,250,.5)';
     for(const off of[0,-W,W]){const x0=box.x-box.tw/2+off;if(x0>W||x0+box.tw<0)continue;
       g.save();g.translate(x0,box.y);g.scale(sx,1);let x=0;for(const ch of f.label){g.fillText(ch,x,0);x+=g.measureText(ch).width+s*SP}g.restore()}
   }
   g.restore();return out;
 }
 // Paints a satellite-style Earth texture on a canvas from country outlines, so no image files are needed.
-function paintEarth(){
-  const W=4096,H=2048,c=document.createElement('canvas');c.width=W;c.height=H;
+// k scales the canvas (1 = 4096x2048). Phones get a smaller one: they cap canvas memory, and a canvas over the cap
+// comes out blank, which left the globe black there. Everything is drawn in 4096x2048 units either way.
+function paintEarth(k=1){
+  const W=4096,H=2048,c=document.createElement('canvas');c.width=Math.round(W*k);c.height=Math.round(H*k);
   const g=c.getContext('2d');
+  if(!g)return null;
+  g.scale(k,k);
   const sea=g.createLinearGradient(0,0,0,H);
   sea.addColorStop(0,'#0b2440');sea.addColorStop(.5,'#0f3b66');sea.addColorStop(1,'#0b2440');
   g.fillStyle=sea;g.fillRect(0,0,W,H);
@@ -999,7 +1003,7 @@ function paintEarth(){
   const land=rewind(topojson.merge(topo,obj.geometries));
   const borders=topojson.mesh(topo,obj,(a,b)=>a!==b);
   const X=l=>(l+180)/360*W,Y=l=>(90-l)/180*H,D=W/360;
-  g.save();g.shadowColor='rgba(70,170,220,.65)';g.shadowBlur=40;g.fillStyle='#1b5d86';g.beginPath();path(land);g.fill();g.restore();
+  g.save();g.shadowColor='rgba(70,170,220,.65)';g.shadowBlur=40*k;g.fillStyle='#1b5d86';g.beginPath();path(land);g.fill();g.restore();
   g.save();g.beginPath();path(land);g.clip();
   // Land is plain gray: colour on the globe means prospects (the shading on top); only Antarctica stays white.
   g.fillStyle='#626870';g.fillRect(0,0,W,H);
@@ -1045,7 +1049,22 @@ function initGlobe(){
     // shading in front of the globe, and the two flicker. Nothing is ever closer than ~20 units, so start depth at 10.
     {const cam=world.camera();cam.near=10;cam.updateProjectionMatrix()}
     // Wait (briefly) for the label font, so the names are not drawn in a fallback face.
-    const tex=()=>world.globeImageUrl(paintEarth().toDataURL('image/jpeg',.9));
+    // Until the painted texture arrives (or if a device cannot make it), the globe is sea blue rather than the
+    // library's default black.
+    try{world.globeMaterial().color.set('#0f3b66')}catch(e){}
+    const tex=()=>{
+      const gl=world.renderer().getContext(),max=gl?gl.getParameter(gl.MAX_TEXTURE_SIZE):4096;
+      const small=matchMedia('(pointer:coarse)').matches||Math.min(screen.width,screen.height)<=820;
+      for(const k of [small||max<4096?.5:1,.5,.25]){
+        let c=null;try{c=paintEarth(k)}catch(e){console.warn('Globe texture failed at',k,e)}
+        if(!c)continue;
+        // a canvas over the device's limit draws nothing: the sea's top corner must have come out opaque blue
+        let ok=false;try{const d=c.getContext('2d').getImageData(2,2,1,1).data;ok=d[3]>200&&d[2]>40}catch(e){}
+        if(ok){world.globeImageUrl(c.toDataURL('image/jpeg',.9));c.width=c.height=0;return}
+        c.width=c.height=0;
+      }
+      console.warn('The globe texture could not be painted on this device; showing a plain blue globe');
+    };
     (document.fonts&&document.fonts.load?Promise.race([document.fonts.load('500 40px Oswald'),new Promise(r=>setTimeout(r,2500))]):Promise.resolve()).then(tex,tex);
     const ctl=world.controls(),R=world.getGlobeRadius();
     ctl.autoRotate=!RM;ctl.autoRotateSpeed=.45;ctl.minDistance=R*1.22;ctl.maxDistance=R*6;
