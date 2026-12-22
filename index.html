@@ -24,7 +24,21 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/datamaps@0.5.9/dist/datamaps.world.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/globe.gl@2.45.3/dist/globe.gl.min.js"></script>
+<script>
+// The current globe library (2.45.3) needs WebGL 2 and a 2020+ browser. Many Chromebooks and Samsung phones have
+// WebGL 2 switched off (Chrome blocklists their graphics chips) or run an older browser, and the globe could not
+// start there. Those get 2.32.0, the last version that still runs on WebGL 1; it lacks only the sideways offset.
+(function(){
+  var v='2.45.3',gl=null,c=document.createElement('canvas');
+  try{gl=c.getContext('webgl2')}catch(e){}
+  if(!gl)v='2.32.0';
+  else{var x=gl.getExtension('WEBGL_lose_context');if(x)x.loseContext()}
+  try{new Function('var a={};return a?.b??1')}catch(e){if(e instanceof SyntaxError)v='2.32.0'}
+  window.GLOBE_LIB=v;
+  var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/globe.gl@'+v+'/dist/globe.gl.min.js';s.async=false;
+  document.head.appendChild(s);
+})();
+</script>
 <style>
 /* VOICE everyday: a hobby atlas, quietly premium
    IDEA a maps app's globe view, with fighters as the points of interest
@@ -78,8 +92,8 @@ h1{font:600 34px/1.05 Oswald,"Arial Narrow",sans-serif;letter-spacing:-.01em;mar
 .loc small,.stats small{display:block;margin-top:4px;color:var(--mute);font-size:13px}
 .chk{margin:-8px 0 18px;color:var(--mute);font-size:13px;line-height:1.45}
 .chk a{color:inherit;text-decoration:underline;text-underline-offset:2px}
-.read{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;margin:0 0 10px;padding:6px 14px;border-radius:12px;background:color-mix(in srgb,var(--c) 18%,transparent);color:color-mix(in srgb,var(--c) 55%,#fff);font-weight:600;font-size:15px;line-height:1.3;text-decoration:none;text-align:center}
-.read:hover{background:color-mix(in srgb,var(--c) 28%,transparent)}
+.read{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;margin:0 0 10px;padding:6px 14px;border-radius:12px;background:rgba(255,255,255,0.09);background:color-mix(in srgb,var(--c) 18%,transparent);color:var(--c);color:color-mix(in srgb,var(--c) 55%,#fff);font-weight:600;font-size:15px;line-height:1.3;text-decoration:none;text-align:center}
+.read:hover{background:rgba(255,255,255,0.14);background:color-mix(in srgb,var(--c) 28%,transparent)}
 .pf blockquote{margin:0 0 18px;padding:10px 14px;border-left:3px solid var(--c);border-radius:0 10px 10px 0;background:var(--soft);white-space:pre-line}
 .empty{padding:32px 10px;text-align:center;color:var(--mute)}
 .btn{min-height:40px;padding:0 14px;border:0;border-radius:12px;background:var(--soft);font-size:15px;font-weight:500;cursor:pointer}
@@ -93,7 +107,7 @@ h1{font:600 34px/1.05 Oswald,"Arial Narrow",sans-serif;letter-spacing:-.01em;mar
 .nick{margin:4px 0 0;color:var(--mute)}
 .tags{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0 14px}
 .tag{padding:5px 10px;border-radius:8px;font-size:13px;font-weight:600;background:var(--soft)}
-.tag.d{background:color-mix(in srgb,var(--c) 22%,transparent);color:color-mix(in srgb,var(--c) 70%,#fff)}
+.tag.d{background:rgba(255,255,255,0.11);background:color-mix(in srgb,var(--c) 22%,transparent);color:var(--c);color:color-mix(in srgb,var(--c) 70%,#fff)}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:0 0 18px;border-radius:14px;overflow:hidden;background:var(--line)}
 .stats div{padding:10px 12px;background:rgba(18,20,26,.92)}
 .stats .span{grid-column:1/-1}
@@ -124,7 +138,7 @@ h1{font:600 34px/1.05 Oswald,"Arial Narrow",sans-serif;letter-spacing:-.01em;mar
 .pin.sel .hit{width:44px;height:44px;margin:-22px 0 0 -22px}
 .dot{display:grid;place-items:center;width:14px;height:14px;border-radius:50%;background:var(--c);border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.55);overflow:hidden;color:#0b0d12;font:600 0/1 Oswald,sans-serif;transition:width .3s,height .3s,font-size .3s,box-shadow .3s}
 .near .dot{width:28px;height:28px;font-size:11px}
-.pin.sel .dot{width:40px;height:40px;font-size:14px;box-shadow:0 0 0 6px color-mix(in srgb,var(--c) 40%,transparent),0 2px 10px rgba(0,0,0,.6)}
+.pin.sel .dot{width:40px;height:40px;font-size:14px;box-shadow:0 0 0 6px rgba(255,255,255,0.20),0 2px 10px rgba(0,0,0,.6);box-shadow:0 0 0 6px color-mix(in srgb,var(--c) 40%,transparent),0 2px 10px rgba(0,0,0,.6)}
 .lab{position:absolute;top:calc(50% + 12px);left:50%;transform:translateX(-50%);padding:4px 7px;border-radius:7px;background:rgba(10,12,16,.78);color:#fff;font:600 13px/1 Inter,sans-serif;white-space:nowrap;opacity:0;transition:opacity .2s;pointer-events:none}
 .near .lab{top:calc(50% + 18px)}
 .pin.sel .lab{top:calc(50% + 26px)}
@@ -184,7 +198,7 @@ body.onpin .float-tooltip-kap{visibility:hidden!important}
 .fend{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .tog{display:flex;align-items:center;gap:8px;min-height:36px;font-size:14px;font-weight:500;cursor:pointer}
 .tog input{width:18px;height:18px;margin:0;accent-color:var(--hi)}
-.pick{display:flex;align-items:center;gap:10px;margin:8px 2px 0;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--c) 14%,transparent);border:1px solid color-mix(in srgb,var(--c) 45%,transparent)}
+.pick{display:flex;align-items:center;gap:10px;margin:8px 2px 0;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.07);background:color-mix(in srgb,var(--c) 14%,transparent);border:1px solid rgba(255,255,255,0.23);border:1px solid color-mix(in srgb,var(--c) 45%,transparent)}
 .pick>div{flex:1}
 .pick b{display:block;font-size:15px;font-weight:600}
 .pick small{display:block;color:var(--mute);font-size:13px}
@@ -531,7 +545,7 @@ function renderList(){
   if(!list.length){body.innerHTML=h+`<div class="empty"><p>No prospects match these filters${query?` and “${esc(query)}”`:''}.</p><button class="btn" id="reset">Show all prospects</button></div>`;return}
   if(group==='s'&&!ctry){body.innerHTML=h+statsHTML();return}
   if(group==='c'&&!ctry){
-    const by={};list.forEach(f=>(by[f.cc||'']??=[]).push(f));
+    const by={};list.forEach(f=>{const k=f.cc||'';(by[k]||(by[k]=[])).push(f)});
     Object.entries(by).sort((a,b)=>b[1].length-a[1].length||(a[0]?cname(a[0]):'~').localeCompare(b[0]?cname(b[0]):'~')).forEach(([c,g])=>{
       h+=c?`<button class="grp" data-cc="${esc(c)}" title="Show ${esc(cname(c))} on the globe"><span><i class="sw" style="--s:${rgba(g.length)}"></i>${esc(cname(c))}</span><span>${g.length}</span></button>`
         :`<div class="grp"><span>No country given</span><span>${g.length}</span></div>`;
@@ -1024,11 +1038,16 @@ function fit(){
   const W=innerWidth,H=innerHeight,c=freeCentre();
   world.width(W).height(H);
   if(world.globeOffset)world.globeOffset([-c.ox,-c.oy]);
+  // the older library (2.32, for devices without WebGL 2) has no globeOffset: shift the camera's view the same way
+  else{const cam=world.camera();if(cam&&cam.setViewOffset){cam.setViewOffset(W,H,c.ox,c.oy,W,H);cam.updateProjectionMatrix()}}
 }
 function initGlobe(){
   if(typeof Globe!=='function'){load.textContent='The 3D globe could not load. Check your connection and reload; the prospect list still works.';return}
   try{
-    try{world=new Globe(gEl,{animateIn:!RM})}catch(e){world=Globe({animateIn:!RM})(gEl)}
+    // 2.45 is built with new Globe(element); 2.32 (used where WebGL 2 is off) only with Globe()(element), and there
+    // new Globe(element) quietly creates nothing, so check a renderer exists before going on.
+    try{world=new Globe(gEl,{animateIn:!RM})}catch(e){world=null}
+    if(!world||typeof world.renderer!=='function'||!world.renderer())world=Globe({animateIn:!RM})(gEl);
     world.backgroundColor('rgba(0,0,0,0)')
       .showAtmosphere(true).atmosphereColor('#7cc8ff').atmosphereAltitude(.19)
       .showGraticules(false)
@@ -1092,7 +1111,7 @@ function initGlobe(){
     if(cur)select(cur,{hash:false});else if(cmp){setArc();flyPair(cmp[0],cmp[1])}else if(ctry)flyTo(ctry);
   }catch(err){
     console.error(err);
-    load.hidden=false;load.textContent='The 3D globe could not start in this browser; the prospect list still works.';
+    load.hidden=false;load.textContent='The 3D globe could not start: this browser has 3D graphics turned off or unavailable. The prospect list still works. In Chrome, turn on Settings \u203a System \u203a "Use graphics acceleration when available", then reopen this page.';
   }
 }
 
@@ -1148,7 +1167,7 @@ function renderEdit(f){
   if(!f||!db)return;
   editing=f;stopPlacing();
   const sv=f.streak==='L'?'lost':f.streak==='D'?'drew':(/^(\d+)W$/.exec(f.streak||'')||[])[1]||'';
-  const fld=(id,label,val,hint='',type='text',extra='')=>`<label class="ef"><span>${label}</span><input id="${id}" type="${type}" value="${esc(val??'')}" ${extra}>${hint?`<small>${hint}</small>`:''}</label>`;
+  const fld=(id,label,val,hint='',type='text',extra='')=>`<label class="ef"><span>${label}</span><input id="${id}" type="${type}" value="${esc(val==null?'':val)}" ${extra}>${hint?`<small>${hint}</small>`:''}</label>`;
   const ats=Object.entries(AT);
   body.innerHTML=`<article class="pf ed" style="--c:${f.c}">
 <div class="pf-top"><button class="btn link" id="edx">‹ Cancel</button><span>Editing</span></div>
@@ -1201,7 +1220,7 @@ async function saveEdit(f){
   v.notes=$('#e_notes').value.split('\n').map(x=>x.trim()).filter(Boolean);
   if(/tapology/i.test(JSON.stringify(v)))return err('The globe doesn’t name Tapology as a source. Please reword that part.');
   const out={};
-  for(const k of Object.keys(v)){const bv=f.base[k]??(Array.isArray(v[k])?[]:'');if(JSON.stringify(bv)!==JSON.stringify(v[k]))out[k]=v[k]}
+  for(const k of Object.keys(v)){const bv=f.base[k]!=null?f.base[k]:(Array.isArray(v[k])?[]:'');if(JSON.stringify(bv)!==JSON.stringify(v[k]))out[k]=v[k]}
   if('streak' in out)out.stn='';
   const btn=$('#e_save');btn.disabled=true;btn.textContent='Saving…';
   try{
@@ -1236,7 +1255,7 @@ async function checkNews(){
   if(!seen)try{seen=localStorage.getItem(key)||''}catch(e){}
   const newer=w=>w&&(!seen||w>seen),groups=[];
   (window.CHANGELOG||[]).filter(c=>c.by!==me&&newer(c.when)&&c.items&&c.items.length).forEach(c=>groups.push({by:c.by,when:c.when,items:c.items.slice()}));
-  const ed={};Object.entries(EDITS).forEach(([id,e])=>{if(e&&e.by&&e.by!==me&&newer(e.when)){const f=F.find(x=>x.id===id);(ed[e.by]??=[]).push([f?f.n:id,e.when])}});
+  const ed={};Object.entries(EDITS).forEach(([id,e])=>{if(e&&e.by&&e.by!==me&&newer(e.when)){const f=F.find(x=>x.id===id);(ed[e.by]||(ed[e.by]=[])).push([f?f.n:id,e.when])}});
   Object.entries(ed).forEach(([by,l])=>{const when=l.map(x=>x[1]).sort().pop(),names=l.map(x=>x[0]);
     groups.push({by,when,items:[`Edited ${l.length===1?'the profile':l.length+' profiles'} on the globe: ${listOf(names)}`]})});
   const save=()=>{try{localStorage.setItem(key,now)}catch(e){}if(ref)ref.set({when:now}).catch(()=>{})};
