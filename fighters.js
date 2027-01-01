@@ -6,7 +6,7 @@
 //     stn: a note on how a streak was worked out, where the sites disagreed or did not list every fight.
 // top: rank in the "top potential" list at the top of the prospect's edition (its top 3, or top 5 in editions 4 and 5).
 // tags: status tags, checked 11 Dec 2026, as [short tag, detail].
-// w: HW LHW MW WW LW FW BW FLY.  ed: edition 1-6.
+// w: HW LHW MW WW LW FW BW FLY.  ed: edition 1-7.
 // at: how the pin was placed: hometown, region (state or region), country (no hometown found, pin at the capital or
 //     the country's centre), unconfirmed (no home found, pin where they compete),
 //     minor (under 18: country only), none (no pin).
